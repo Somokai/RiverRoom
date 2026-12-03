@@ -76,6 +76,31 @@ beforeAll(async () => {
 afterAll(async () => { await server?.close(); await db?.close(); });
 
 describe('persistent multiplayer service', () => {
+  test('between-hand holds use the existing retry-safe versioned command and keep host-only resume', async () => {
+    const host = await guest('Review host');
+    const other = await guest('Review guest');
+    let room = await enter(await create(host), other);
+    room = (await command(room, other, { type: 'fund', amount: 10000 })).json.room;
+    room = (await command(room, host, { type: 'approve', requestId: room.requests.at(-1)!.id, approve: true })).json.room;
+    room = (await command(room, host, { type: 'deal' })).json.room;
+    expect((await command(room, other, { type: 'pause', value: true })).response.status).toBe(403);
+    room = (await command(room, host, { type: 'act', action: 'fold' })).json.room;
+    const before = room;
+    const id = randomUUID();
+    const pause = { type: 'pause', value: true };
+    const result = await command(room, other, pause, id);
+    expect(result.response.status).toBe(200);
+    room = result.json.room;
+    expect(room.paused).toBe(true);
+    expect(room.hand).toEqual(before.hand);
+    expect((await command(before, other, pause, id)).json.duplicate).toBe(true);
+    expect((await command(before, other, pause)).response.status).toBe(409);
+    expect((await command(room, other, { type: 'pause', value: false })).response.status).toBe(403);
+    const resumed = await command(room, host, { type: 'pause', value: false });
+    expect(resumed.response.status).toBe(200);
+    expect(resumed.json.room.paused).toBe(false);
+    expect((await store.verifyAudit(room.id)).valid).toBe(true);
+  });
   test('time-bank settings, awards, consumption, and timeouts are authoritative and retry-safe', async () => {
     const host = await guest('Bank host');
     const player = await guest('Bank guest');

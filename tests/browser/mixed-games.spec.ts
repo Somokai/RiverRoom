@@ -267,6 +267,44 @@ test('localized turn, auto-deal and runout clocks keep ticking across dialogs an
   expect(state.errors).toEqual([]);
 });
 
+test('a busted player gets one rebuy prompt per hand and can sit out or hold the next deal', async ({ page, baseURL }) => {
+  const state = await openFixture(page, baseURL!, base => {
+    const room = handView(base);
+    room.players[0]!.stack = 0;
+    room.hand!.balanceAfter[room.youId] = 0;
+    room.hand!.street = 'complete';
+    room.hand!.actorId = null;
+    room.hand!.completedAt = Date.now();
+    room.hand!.showdown = true;
+    room.nextHandAt = Date.now() + 30000;
+    room.legal.canAct = room.legal.canRaise = false;
+    return room;
+  });
+  const prompt = page.getByRole('dialog');
+  await expect(prompt).toContainText('You are out of chips');
+  await expect(prompt.getByLabel('Chips to add')).toHaveValue('10000');
+  await prompt.getByRole('button', { name: 'Sit out instead', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
+  expect(state.commands.at(-1)).toEqual({ type: 'sit_out', value: true });
+  await page.getByRole('button', { name: 'Pause before next hand', exact: true }).click();
+  expect(state.commands.at(-1)).toEqual({ type: 'pause', value: true });
+  await expect(page.getByText('The next hand is on hold. The host can resume the table.', { exact: true })).toBeVisible();
+});
+
+test('pending rebuys do not reopen the automatic funding prompt', async ({ page, baseURL }) => {
+  await openFixture(page, baseURL!, base => {
+    const room = handView(base);
+    room.players[0]!.stack = 0;
+    room.hand!.balanceAfter[room.youId] = 0;
+    room.hand!.street = 'complete';
+    room.legal.canAct = room.legal.canRaise = false;
+    room.requests.push({ id: 'pending-rebuy', playerId: room.youId, kind: 'rebuy', amount: 1000, status: 'pending', createdAt: Date.now() });
+    return room;
+  });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rebuy chips', exact: true })).toBeDisabled();
+});
+
 test('new-table minimum is 500 from the shared default', async ({ page }) => {
   expect(DEFAULT_SETTINGS.minBuyIn).toBe(500);
   await page.goto('/');
@@ -881,6 +919,10 @@ test('real two-player PLO uses the 500 minimum, pot caps and unanimous up-to run
     expect(completed.players.reduce((sum, player) => sum + player.stack, 0)).toBe(1000);
     expect(completed.settings.minBuyIn).toBe(500);
     expect(completed.nextHandRules).toMatchObject({ game: 'omaha', maxRunouts: 3 });
+    if (completed.players.find(player => player.id === completed.youId)!.stack === 0) {
+      await expect(page.getByRole('dialog')).toContainText('You are out of chips');
+      await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    }
     await expect(page.getByRole('tablist', { name: 'Board runs' }).getByRole('tab')).toHaveCount(2);
     await page.getByRole('tab', { name: 'Run 2', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true })).toBeVisible();

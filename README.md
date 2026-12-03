@@ -280,6 +280,14 @@ them outside the app. Bot-related amounts remain virtual.
   retain at least 12px rendered text. Brighter secondary text and darker red
   card ink improve contrast; phone betting actions use a two-column layout.
 - Two to nine seats, live presence, reconnect, invite links, table chat.
+- Automatic dealing waits **30 seconds after a showdown or a dealt-in player
+  busts** (ordinary uncontested hands retain the eight-second delay). A busted
+  human gets a once-per-hand rebuy prompt with **Sit out instead**; rebuys still
+  require normal funding approval. Any seated player can **Pause before next
+  hand** to hold a completed hand for review or funding, and only the host can
+  resume. Resuming or enabling auto-deal starts a fresh applicable delay; a
+  rebuy does not shorten it. The host can still deliberately deal manually
+  before an automatic countdown expires. No stack is refilled automatically.
 - Live table animations: cards travel from the deck to each seat in deal order;
   new community cards are dealt and newly public hole cards turn face up.
   Bets, calls, raises and blinds build a separate chip pile in front of each

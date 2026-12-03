@@ -16,6 +16,11 @@ export interface Transition extends Effects { room: Room }
 export interface Context { now: number; deck?: Card[]; system?: boolean }
 
 const activeHand = (room: Room) => room.hand !== null && room.hand.street !== 'complete';
+function nextDealAt(room: Room, now: number): number | null {
+  if (!room.settings.autoDeal || room.paused || !room.hand) return null;
+  const needsReview = room.hand.showdown || room.hand.players.some(dealt => room.hand!.balanceAfter[dealt.id] === 0);
+  return now + (needsReview ? 30_000 : 8000);
+}
 const playerAccount = (id: string) => `player:${id}`;
 const potAccount = (id: string) => `pot:${id}`;
 const sessionFundingLimit = 1_000_000_000;
@@ -315,7 +320,7 @@ function settle(room: Room, fx: Effects, ctx: Context) {
   accrueTimeBanks(room, fx, ctx);
   applyApprovedFunding(room, fx, ctx);
   if (room.endAfterHand) finishSession(room, fx, ctx);
-  else room.nextHandAt = room.settings.autoDeal && !room.paused ? ctx.now + 8000 : null;
+  else room.nextHandAt = nextDealAt(room, ctx.now);
 }
 
 function dealBoardStreet(hand: Hand, boards: Card[][]) {
@@ -454,6 +459,8 @@ function selectNextActor(room: Room, afterSeat: number, fx: Effects, ctx: Contex
 }
 
 function deal(room: Room, fx: Effects, ctx: Context) {
+  if (ctx.system && room.nextHandAt !== null && ctx.now < room.nextHandAt)
+    throw new GameError('The next-hand review window is still running.', 409);
   if (activeHand(room)) throw new GameError('Finish the current hand first.');
   if (room.paused) throw new GameError('Resume the table before dealing.');
   applyApprovedFunding(room, fx, ctx);
@@ -861,8 +868,9 @@ export function transition(original: Room, actorId: string, command: Command, ct
       event(fx, ctx, 'sit_out', `${player.name} ${command.value ? 'will sit out after this hand' : 'is ready to play'}.`, actorId);
       break;
     }
-    case 'pause':
-      requireHost(room, actorId);
+    case 'pause': {
+      if (actorId !== room.hostId && (!command.value || activeHand(room) || !room.hand || findPlayer(room, actorId).seat === null))
+        requireHost(room, actorId);
       if (room.paused === command.value) break;
       // Recovery preserves the last saved bank instead of charging server downtime.
       if (command.value && !ctx.system) consumeTimeBank(room, ctx.now);
@@ -875,9 +883,10 @@ export function transition(original: Room, actorId: string, command: Command, ct
           hand.deadline = null;
           hand.runoutVote.deadline = command.value ? null : ctx.now + runoutChoiceMs;
         } else startTurnClock(room, ctx.now);
-      } else room.nextHandAt = !command.value && room.settings.autoDeal && room.hand ? ctx.now + 8000 : null;
-      event(fx, ctx, 'pause', `Table ${command.value ? 'paused' : 'resumed'} by the host.`, actorId);
+      } else room.nextHandAt = nextDealAt(room, ctx.now);
+      event(fx, ctx, 'pause', `Table ${command.value ? 'paused' : 'resumed'} by ${findPlayer(room, actorId).name}.`, actorId);
       break;
+    }
     case 'settings': {
       requireHost(room, actorId);
       const settings = {
@@ -896,7 +905,7 @@ export function transition(original: Room, actorId: string, command: Command, ct
       room.settings.timeBankEveryHands = settings.timeBankEveryHands;
       room.settings.allowRebuys = command.allowRebuys;
       if (command.minBuyIn !== undefined) room.settings.minBuyIn = command.minBuyIn;
-      room.nextHandAt = !activeHand(room) && room.hand && command.autoDeal && !room.paused ? ctx.now + 8000 : null;
+      room.nextHandAt = !activeHand(room) ? nextDealAt(room, ctx.now) : null;
       event(fx, ctx, 'settings', `Table settings updated. Blinds ${command.smallBlind}/${command.bigBlind}, ante ${command.ante}; turn clock ${command.turnSeconds}s, time bank adds ${settings.timeBankSeconds}s every ${settings.timeBankEveryHands} played hands${activeHand(room) ? ' from the next hand' : ''}.${command.minBuyIn === undefined ? '' : ` Minimum buy-in is now ${command.minBuyIn}; existing balances are unchanged.`}`, actorId);
       break;
     }

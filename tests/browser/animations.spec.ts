@@ -315,11 +315,19 @@ test('community streets and multi-run showdowns animate only visible new cards',
     await expect(page.locator('.seat:not(.hero-seat) .card-face')).toHaveCount(2);
     await finishMotion(page);
     await expect(page.locator('[data-winning-animation]')).toHaveCount(0);
+    if (completed.players.find(player => player.id === room.youId)!.stack === 0) {
+      await expect(page.getByRole('dialog')).toContainText('You are out of chips');
+      await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    }
     await page.getByRole('tab', { name: 'Run 2', exact: true }).click();
     await expect(page.locator('.table-motion-layer')).toHaveCount(0);
     await expect(page.locator('[data-winning-animation]')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true }).locator('.card-face')).toHaveCount(5);
     await page.reload();
+    if (completed.players.find(player => player.id === room.youId)!.stack === 0) {
+      await expect(page.getByRole('dialog')).toContainText('You are out of chips');
+      await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    }
     await expect(page.getByRole('region', { name: 'Hand results', exact: true })).toBeVisible();
     await expect(page.locator('[data-winning-animation]')).toHaveCount(0);
     await page.getByRole('region', { name: 'Hand results', exact: true }).screenshot({ path: testInfo.outputPath('winning-runouts.png') });

@@ -109,6 +109,14 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
   const open = room.status === 'open';
   const pending = room.requests.filter(request => request.status === 'pending');
   const ownRequest = room.requests.find(request => request.playerId === user.id && ['pending', 'approved'].includes(request.status));
+  const offeredRebuy = useRef('');
+  useEffect(() => {
+    if (!connected || !open || !hand || hand.street !== 'complete' || !hero.hand || hand.balanceAfter[hero.id] !== 0 || hero.stack !== 0 ||
+      hero.seat === null || hero.sittingOut || !room.settings.allowRebuys || ownRequest || modal || offeredRebuy.current === hand.id) return;
+    offeredRebuy.current = hand.id;
+    setFunding(Math.min(room.settings.maxBuyIn, Math.max(room.settings.minBuyIn, room.settings.bigBlind * 100)));
+    setModal('fund');
+  }, [connected, open, hand, hero, room.settings, ownRequest, modal]);
   useEffect(() => {
     for (const request of room.requests) {
       const prior = requestStates.current.get(request.id);
@@ -320,6 +328,9 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
                 {capRemaining === null ? ' Starts on the flop.' : ` ${chips(capRemaining)} remaining for you across the flop, turn, and river.`}
                 {' '}Antes, blinds, and preflop bets do not count. Reaching the cap ends your betting, not your hand; unused stack chips stay yours.</span>}</p>
           </> : <div className="between-actions">{open ? <>
+            {hand && hero.seat !== null && !room.paused && <button className="button button-outline" disabled={disable}
+              onClick={() => void command({ type: 'pause', value: true })}><Pause size={17} /> Pause before next hand</button>}
+            {room.paused && <p className="form-note">The next hand is on hold. The host can resume the table.</p>}
             {isHost && <button className="button button-gold" disabled={disable || !canDeal || room.paused} onClick={() => void command({ type: 'deal' })}><Play size={17} /> {room.handNumber ? 'Deal next hand' : 'Deal first hand'}</button>}
             {hero.seat === null ? <button className="button button-outline" disabled={disable} onClick={() => {
               setBusy(true); void api<{ room: RoomView }>('/rooms/join', { code: room.code, commandId: crypto.randomUUID() }).then(result => acceptRoom(result.room)).catch(reason => setError(reason.message)).finally(() => setBusy(false));
@@ -420,11 +431,22 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
       close={() => { if (!busy) setModal(null); }}>
       {errorBanner}
       {modal === 'fund' && <form onSubmit={event => { event.preventDefault(); void command({ type: 'fund', amount: funding }).then(ok => { if (ok) { setModal(null); setNotice(isHost ? activeHand ? 'Funding approved for after this hand.' : 'Your chips have arrived.' : 'Funding request sent to the host.'); } }); }}>
+        {!activeHand && hero.stack === 0 && hero.buyIns > 0 && <div className="info-banner">
+          You are out of chips. Request a rebuy or sit out. Automatic deals allow 30 seconds after a bust or showdown.
+          {' '}Use Pause before next hand if you need more time; only the host resumes play.</div>}
         <p className="form-note">{isHost ? 'Your funding is approved automatically.' : 'The host must approve your request.'} {activeHand ? 'New chips enter play after this hand ends.' : 'Approved chips are available immediately.'}</p>
         <Numeric label="Chips to add" value={funding} onChange={setFunding} min={hero.stack === 0 ? room.settings.minBuyIn : 1} max={affordableFunding} />
         <div className="funding-presets">{[20, 50, 100].map(bb => <button type="button" className="preset-button" key={bb} disabled={room.settings.bigBlind * bb > affordableFunding || (hero.stack === 0 && room.settings.bigBlind * bb < room.settings.minBuyIn)} onClick={() => setFunding(room.settings.bigBlind * bb)}>{bb} BB</button>)}</div>
         <div className="funding-total"><span>Recorded amount</span><strong>{money((Number.isFinite(funding) ? funding : 0) * room.settings.chipValueCents, room.settings.currency)}</strong><small>No payment is collected by the app.</small></div>
-        <button className="button button-gold full-width" disabled={disable || !Number.isInteger(funding)}><HandCoins size={18} />{isHost ? 'Add chips to my session' : 'Request host approval'}</button></form>}
+        <button className="button button-gold full-width" disabled={disable || !Number.isInteger(funding)}><HandCoins size={18} />{isHost ? 'Add chips to my session' : 'Request host approval'}</button>
+        {!activeHand && hero.stack === 0 && hero.buyIns > 0 && <div className="form-actions">
+          <button type="button" className="button button-outline" disabled={disable} onClick={() => {
+            void command({ type: 'sit_out', value: true }).then(ok => { if (ok) setModal(null); });
+          }}>Sit out instead</button>
+          {!room.paused && <button type="button" className="button button-outline" disabled={disable} onClick={() => {
+            void command({ type: 'pause', value: true }).then(ok => { if (ok) setModal(null); });
+          }}>Pause before next hand</button>}
+        </div>}</form>}
       {modal === 'bot-fund' && <form onSubmit={event => {
         event.preventDefault();
         if (!botTarget || !canRefillBot || !Number.isSafeInteger(funding) || funding < botFundingMin || funding > botFundingCap) return;
