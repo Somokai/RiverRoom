@@ -11,6 +11,8 @@ import { EmojiPicker } from './EmojiPicker';
 import { useCountdown } from './clock';
 import { useMotionPreference } from './motionPreference';
 import { useEmotes } from './emotes';
+import { useTurnAlerts } from './turnAlerts';
+import { Bell, BellOff } from 'lucide-react';
 import { canPremove, resolvePremove, type Premove } from './premoves';
 import { chips, handAnte, handGameLabel, handGameVariant, handModifiers, isBombPot, isDoubleBoard, isIndian, isLegacyIndianHand, isOmaha, isPotLimit, money, postflopCapRemaining, presetRaise, rulesGameLabel, supportsSevenDeuce, type Command, type HandRules, type Identity, type RoomView, type RunoutCount } from '../shared/model';
 
@@ -103,6 +105,7 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
   const cappedAllIn = capRemaining !== null && capRemaining < hero.stack;
   const turnKey = hand?.actorId === user.id && legal.canAct ? `${hand.id}:${hand.street}:${hand.turnStartedAt}` : '';
   currentTurn.current = turnKey;
+  const turnAlerts = useTurnAlerts(connected ? turnKey : '');
   const open = room.status === 'open';
   const pending = room.requests.filter(request => request.status === 'pending');
   const ownRequest = room.requests.find(request => request.playerId === user.id && ['pending', 'approved'].includes(request.status));
@@ -138,7 +141,7 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
         lastTurn.current === key || context.state !== 'running') return;
       const oscillator = context.createOscillator(); const gain = context.createGain();
       oscillator.connect(gain); gain.connect(context.destination);
-      oscillator.frequency.value = 640; gain.gain.setValueAtTime(0.035, context.currentTime);
+      oscillator.frequency.value = 640; gain.gain.setValueAtTime(0.08, context.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.22);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
       oscillator.start(); oscillator.stop(context.currentTime + 0.22);
@@ -266,6 +269,7 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
           {isHost && open && <button className="button button-small button-outline" aria-label="House rules" onClick={() => { setDraftSettings({ ...room.settings, ...room.pendingBlinds }); setModal('settings'); }}><Settings2 size={16} /><span className="label-hide-mobile">House rules</span></button>}</div></div>
       {errorBanner}
       {motion.error && <div className="error-banner" role="alert">{motion.error}</div>}
+      {turnAlerts.error && <div className="error-banner" role="alert">{turnAlerts.error}</div>}
       {!connected && <div className="connection-banner"><WifiOff size={15} /> Reconnecting to the table. Your chips are saved; actions are locked until the live connection returns.</div>}
       {room.endAfterHand && <div className="info-banner">This is the final hand. All stacks will be cashed out when it finishes.</div>}
       {ownRequest && <div className="info-banner"><HandCoins size={16} /> {chips(ownRequest.amount)} chips {ownRequest.status === 'approved' ? 'approved; they will arrive after this hand.' : 'requested. Waiting for host approval.'}</div>}
@@ -280,8 +284,8 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
           onRabbit={handId => void command({ type: 'rabbit', handId })} rabbitDisabled={busy || !connected}
           emotes={emotes.active} mutedEmotes={emotes.muted} onEmote={emotes.send} onToggleMute={emotes.toggleMute}
           emoteDisabled={!connected || !open} emoteSending={emotes.sending} emoteCooldownUntil={emotes.cooldownUntil} emoteError={emotes.error} />
-        <div className={`action-console ${legal.canAct && !runoutVote ? 'your-turn' : ''}`}>
-          <div className="action-heading"><span className={`turn-heading ${legal.canAct && !runoutVote ? 'positive' : ''}`}>{!open ? 'SESSION COMPLETE' : runoutVote ? 'RUNOUT CONSENT' : room.paused ? 'THE TABLE IS PAUSED' : legal.canAct ? 'YOUR MOVE' : activeHand ? `WAITING FOR ${room.players.find(player => player.id === hand.actorId)?.name.toUpperCase() ?? 'THE TABLE'}` : 'BETWEEN HANDS'}</span>
+        <div className={`action-console ${connected && legal.canAct && !runoutVote ? 'your-turn' : ''}`}>
+          <div className="action-heading"><span role="status" aria-live="polite" className={`turn-heading ${legal.canAct && !runoutVote ? 'positive' : ''}`}>{!open ? 'SESSION COMPLETE' : runoutVote ? 'RUNOUT CONSENT' : room.paused ? 'THE TABLE IS PAUSED' : legal.canAct ? 'YOUR MOVE' : activeHand ? `WAITING FOR ${room.players.find(player => player.id === hand.actorId)?.name.toUpperCase() ?? 'THE TABLE'}` : 'BETWEEN HANDS'}</span>
             {activeHand && hero.hand && !hero.hand.folded ? <CurrentHand room={room} /> : <span className="muted">{!open ? 'Your final results are in the ledger.' : runoutVote ? room.paused ? 'Decision paused; submitted choices are saved.' : 'Betting is over. Decide before the cards run out.'
               : activeHand ? legal.canAct ? `${chips(legal.callAmount)} to call` : hero.sittingOut ? 'You will sit out the next hand.' : 'A little patience. A good hand is worth it.' : room.nextHandAt && !room.paused && canDeal ? <NextDealClock deadline={room.nextHandAt} timeOffset={timeOffset} /> : 'Ready when you are.'}</span>}</div>
           {runoutVote && hand ? <RunoutDecision room={room} hand={hand} timeOffset={timeOffset} disabled={disable} error={error}
@@ -345,6 +349,12 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
             }}><option value="system">Follow system</option><option value="on">On</option><option value="off">Off</option></select></label>
           {open && hero.seat !== null && <button className="text-button" disabled={disable} onClick={() => void command({ type: 'sit_out', value: !hero.sittingOut })}>{hero.sittingOut ? <Play size={14} /> : <Pause size={14} />}{hero.sittingOut ? 'Sit back in' : 'Sit out'}</button>}
           {isHost && open && <button className="text-button" disabled={disable} onClick={() => void command({ type: 'pause', value: !room.paused })}>{room.paused ? 'Resume table' : 'Pause table'}</button>}</div></div>
+        <div className="turn-alert-controls">
+          <button type="button" className="text-button" aria-pressed={turnAlerts.enabled} disabled={turnAlerts.requesting}
+            onClick={() => void turnAlerts.toggle()}>{turnAlerts.enabled ? <Bell size={16} /> : <BellOff size={16} />}
+            {turnAlerts.requesting ? 'Requesting permission...' : turnAlerts.enabled ? 'Disable desktop turn notifications' : 'Enable desktop turn notifications'}</button>
+          <span>Sound: {sound ? 'on' : 'off'} · Tab alerts are automatic.</span>
+        </div>
         <NextHandPanel room={room} disabled={disable} error={error} save={async rules => {
           const ok = await command({ type: 'next_hand', rules });
           if (ok) setNotice('Next-hand rules saved. This selection stays until changed; any current hand is unchanged.');

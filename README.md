@@ -395,6 +395,16 @@ them outside the app. Bot-related amounts remain virtual.
   label. Branding and status captions stay off the felt, with accessible
   descriptions and winner/pause icons retaining context. Run-selection
   controls, player details, and pot accounting are unchanged.
+  Your actionable turn highlights the action console with a gold border and a
+  gently pulsing marker (static with reduced motion), and announces "YOUR MOVE"
+  to assistive technology. While the tab is hidden or the browser window lacks
+  focus, the tab title alternates with "Your turn!" until you return or the turn
+  ends. Optional **Enable desktop turn notifications** requests browser permission
+  only when clicked. Each background turn sends at most one generic desktop
+  notification, with no cards, player names, table names or chip amounts.
+  Notifications close on focus, pause, disconnect, turn end or leaving the table.
+  Browser/OS support and permission are required; the page must remain open and
+  connected. No alert changes the server's clock or game state.
   Turn sounds start muted on each table visit. Enable them with the speaker
   button; enabling during your turn also pings. Each actionable turn pings once,
   with audio recovery after browser interruptions. If playback is blocked,
