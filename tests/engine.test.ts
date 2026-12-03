@@ -6,6 +6,7 @@ import { verifyTransfers } from '../src/server/store';
 import { chooseBotAction } from '../src/server/bot';
 import { EMOJI_GROUPS, findPlayerEmoji, isPlayerEmoji } from '../src/shared/emoji';
 import { commandSchema } from '../src/server/validation';
+import { normalizeRoom, ROOM_SCHEMA_VERSION } from '../src/server/state';
 
 let now = 1800000000000;
 function apply(room: Room, actor: string, command: Command, deck?: string[]) {
@@ -256,6 +257,86 @@ describe('voluntary post-hand card reveals', () => {
     }
     active.hand!.revealed.p0 = [active.hand!.holeCards.p0![0]!];
     expect(() => assertRoom(active)).toThrow('before a hand ends');
+  });
+});
+
+describe('rabbit chasing', () => {
+  test.each([
+    ['holdem', false, 'preflop'], ['holdem', false, 'flop'], ['holdem', false, 'turn'],
+    ['omaha', true, 'preflop'], ['omaha_bomb', true, 'flop'], ['indian', false, 'turn'],
+  ] as const)('%s, double board %s, reveals from %s without changing actual play', (game, doubleBoard, street) => {
+    let room = table([1000, 1000], { autoDeal: true });
+    room = apply(room, 'p0', { type: 'next_hand', rules: { ...room.nextHandRules, game, doubleBoard } });
+    room = start(room, makeDeck());
+    while (room.hand!.street !== street)
+      room = act(room, legalActions(room, room.hand!.actorId!).canCheck ? 'check' : 'call');
+    const folded = room.hand!.actorId!;
+    room = act(room, 'fold');
+    const before = structuredClone(room);
+    const handId = room.hand!.id;
+    const result = transition(room, folded, { type: 'rabbit', handId }, { now: ++now });
+    assertRoom(result.room); verifyTransfers(room, result.room, result.transfers);
+    expect(result.transfers).toEqual([]);
+    expect(result.room.players).toEqual(before.players);
+    expect(result.room.nextHandAt).toBe(before.nextHandAt);
+    const { deck, burned, rabbitBoards } = result.room.hand!;
+    expect(result.room.hand).toEqual({ ...before.hand, deck, burned, rabbitBoards });
+    expect(rabbitBoards).toHaveLength(doubleBoard ? 2 : 1);
+    for (const [index, board] of rabbitBoards!.entries()) {
+      expect(board).toHaveLength(5);
+      expect(board.slice(0, before.hand!.board.length)).toEqual(before.hand!.boards[index]);
+    }
+    if (game === 'holdem' && street === 'preflop') {
+      expect(rabbitBoards).toEqual([[1, 2, 3, 5, 7].map(index => before.hand!.deck[index])]);
+      expect(burned).toEqual([0, 4, 6].map(index => before.hand!.deck[index]));
+      expect(deck).toEqual(before.hand!.deck.slice(8));
+    }
+    for (const viewer of ['p0', 'p1']) {
+      const view = roomView(result.room, viewer, new Set());
+      expect(view.hand!.rabbitBoards).toEqual(rabbitBoards);
+      expect(view.hand).not.toHaveProperty('deck');
+      expect(view.hand).not.toHaveProperty('burned');
+      expect(view.hand).not.toHaveProperty('holeCards');
+      expect(view.players.map(player => player.cards)).toEqual(roomView(before, viewer, new Set()).players.map(player => player.cards));
+    }
+    expect(() => apply(result.room, folded, { type: 'rabbit', handId })).toThrow('uncontested completed hand');
+    expect(before.hand!.rabbitBoards).toBeNull();
+    expect(commandSchema.safeParse({ type: 'rabbit', handId, playerId: 'p1' }).success).toBe(false);
+  });
+
+  test('rejects live play, nonparticipants, stale hands, showdown and completed river boards', () => {
+    let room = start(table(), makeDeck());
+    const handId = room.hand!.id;
+    expect(() => apply(room, 'p0', { type: 'rabbit', handId })).toThrow('uncontested completed hand');
+    room = act(room, 'fold');
+    room = apply(room, 'watcher', { type: 'join', name: 'Observer' });
+    expect(() => apply(room, 'watcher', { type: 'rabbit', handId })).toThrow('Only players dealt');
+    expect(() => apply(room, 'outsider', { type: 'rabbit', handId })).toThrow('not a member');
+    room = start(room);
+    expect(() => apply(room, 'p0', { type: 'rabbit', handId })).toThrow('no longer available');
+    const showdown = checkDown(room);
+    expect(() => apply(showdown, 'p0', { type: 'rabbit', handId: showdown.hand!.id })).toThrow('uncontested completed hand');
+    while (room.hand!.street !== 'river')
+      room = act(room, legalActions(room, room.hand!.actorId!).canCheck ? 'check' : 'call');
+    room = act(room, 'fold');
+    expect(() => apply(room, 'p0', { type: 'rabbit', handId: room.hand!.id })).toThrow('uncontested completed hand');
+  });
+
+  test('the final hand can be chased after closure and old snapshots normalize without exposure', () => {
+    let room = start(table());
+    room = apply(room, 'p0', { type: 'close' });
+    room = act(room, 'fold');
+    const old = structuredClone(room);
+    old.schemaVersion = 6;
+    delete (old.hand as unknown as Record<string, unknown>).rabbitBoards;
+    expect(normalizeRoom(old)).toEqual({ ...room, schemaVersion: ROOM_SCHEMA_VERSION });
+    const chased = apply(room, 'p1', { type: 'rabbit', handId: room.hand!.id });
+    expect(chased.status).toBe('closed');
+    expect(chased.players).toEqual(room.players);
+    expect(chased.nextHandAt).toBeNull();
+    const invalid = structuredClone(chased);
+    invalid.hand!.rabbitBoards![0]![0] = invalid.hand!.holeCards.p0![0]!;
+    expect(() => assertRoom(invalid)).toThrow('Duplicate, invalid, or missing');
   });
 });
 

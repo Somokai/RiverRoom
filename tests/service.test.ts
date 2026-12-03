@@ -50,6 +50,20 @@ async function get(id: string, player: Guest) {
   expect(result.response.status).toBe(200);
   return result.json.room as RoomView;
 }
+async function expectLedgerCsv(room: RoomView, player: Guest) {
+  const response = await fetch(`${base}/api/rooms/${room.id}/export.csv`, { headers: { Cookie: player.cookie } });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('text/csv');
+  expect(response.headers.get('content-disposition')).toBe(`attachment; filename="river-room-${room.code}-ledger.csv"`);
+  const text = await response.text();
+  expect(text).toBe([
+    '"Player","Player type","Total P/L including bounty (chips equivalent)","Chip P/L (chips)","Bounty balance (chips equivalent; unpaid)","In (chips)","Out (chips)","In play (chips)"',
+    ...room.players.map(member => [csvCell(member.name), csvCell(member.bot ? 'Bot (virtual)' : 'Human'),
+      ...[member.net, member.chipNet, member.bountyNet, member.buyIns, member.cashOuts, member.stack].map(value => `"${value}"`)].join(',')),
+    '',
+  ].join('\r\n'));
+  return text;
+}
 beforeAll(async () => {
   db = await openDatabase({ directory: ':memory:' });
   store = new Store(db);
@@ -369,7 +383,7 @@ describe('persistent multiplayer service', () => {
     } finally { socket.disconnect(); }
   });
 
-  test('a partial reveal and its public history survive reopening persistent storage', async () => {
+  test('a partial reveal, rabbit chase, and public history survive reopening persistent storage', async () => {
     const path = await mkdtemp(join(tmpdir(), 'river-room-reveal-test-'));
     let local: Database | null = null;
     try {
@@ -386,6 +400,10 @@ describe('persistent multiplayer service', () => {
       const reveal = { type: 'reveal' as const, handId: room.hand!.id, cardIndexes: [1] };
       const version = room.version;
       room = (await persisted.execute(room.id, person.user.id, key, reveal, version)).room;
+      const rabbitKey = randomUUID();
+      const rabbitVersion = room.version;
+      const rabbit = { type: 'rabbit' as const, handId: room.hand!.id };
+      room = (await persisted.execute(room.id, person.user.id, rabbitKey, rabbit, rabbitVersion)).room;
       const history = await persisted.hands(room.id);
       await local.close(); local = null;
       local = await openDatabase({ directory: join(path, 'postgres') });
@@ -393,7 +411,10 @@ describe('persistent multiplayer service', () => {
       expect(await persisted.getRoom(room.id)).toEqual(room);
       expect(await persisted.hands(room.id)).toEqual(history);
       expect(history.entries[0]!.revealed[person.user.id]).toEqual([room.hand!.holeCards[person.user.id]![1]]);
+      expect(history.entries[0]!.rabbitBoards).toEqual(room.hand!.rabbitBoards);
+      expect(room.hand!.rabbitBoards![0]).toHaveLength(5);
       expect((await persisted.execute(room.id, person.user.id, key, reveal, version)).duplicate).toBe(true);
+      expect((await persisted.execute(room.id, person.user.id, rabbitKey, rabbit, rabbitVersion)).duplicate).toBe(true);
       expect((await persisted.verifyAudit(room.id)).valid).toBe(true);
     } finally { await local?.close(); await rm(path, { recursive: true, force: true }); }
   });
@@ -522,6 +543,8 @@ describe('persistent multiplayer service', () => {
     expect(host.cookie).toMatch(/^river-session=/);
     expect((await request(`/rooms/${created.id}`, undefined, outsider)).response.status).toBe(403);
     expect((await request(`/rooms/${created.id}/ledger`, undefined, outsider)).response.status).toBe(403);
+    expect((await request(`/rooms/${created.id}/export.csv`, undefined, outsider)).response.status).toBe(403);
+    expect((await request(`/rooms/${created.id}/export.csv`)).response.status).toBe(401);
     expect((await request('/rooms')).response.status).toBe(401);
     const payload = { expectedVersion: created.version, commandId: randomUUID(), command: { type: 'add_bot' } };
     expect((await request(`/rooms/${created.id}/commands`, payload, host, { Origin: 'https://not-your-table.example' })).response.status).toBe(403);
@@ -578,11 +601,38 @@ describe('persistent multiplayer service', () => {
     const audit = await request(`/rooms/${room.id}/export.json`, undefined, host);
     expect(audit.json.audit.length).toBeGreaterThan(10);
     expect(audit.text).not.toContain('"deck"');
-    const csv = await fetch(`${base}/api/rooms/${room.id}/export.csv`, { headers: { Cookie: host.cookie } });
-    expect(csv.headers.get('content-disposition')).toContain('attachment');
-    expect(await csv.text()).toContain('"buy_in"');
+    await expectLedgerCsv(room, host);
+    result = await command(room, player, { type: 'cash_out' });
+    expect(result.response.status).toBe(200); room = result.json.room;
+    await expectLedgerCsv(room, player);
+    result = await command(room, host, { type: 'close' });
+    expect(result.response.status).toBe(200); room = result.json.room;
+    expect(room.players.every(member => member.stack === 0)).toBe(true);
+    await expectLedgerCsv(room, host);
     await expect(db.query('DELETE FROM rr_ledger WHERE room_id=$1', [room.id])).rejects.toThrow('append-only');
     await expect(db.query("UPDATE rr_audit SET command='fake' WHERE room_id=$1", [room.id])).rejects.toThrow('append-only');
+  });
+  test('CSV ledger matches live player summaries, identifies virtual bots, and escapes player names', async () => {
+    const host = await guest('=1+1');
+    const player = await guest('Sam, "Ace"');
+    let room = await enter(await create(host), player);
+    const send = async (who: Guest, action: Command) => {
+      const result = await command(room, who, action);
+      expect(result.response.status, result.text).toBe(200);
+      room = result.json.room as RoomView;
+    };
+    await send(host, { type: 'fund', amount: 1000 });
+    await send(player, { type: 'fund', amount: 10000 });
+    await send(host, { type: 'approve', requestId: room.requests.at(-1)!.id, approve: true });
+    await send(host, { type: 'add_bot' });
+    await expectLedgerCsv(room, host);
+    await send(host, { type: 'deal' });
+    expect(room.players.some(member => (member.hand?.committed ?? 0) > 0)).toBe(true);
+    expect(room.players.every(member => member.chipNet === 0 && member.net === 0)).toBe(true);
+    const csv = await expectLedgerCsv(room, player);
+    expect(csv).toContain(`"'=1+1","Human","0","0","0","11000"`);
+    expect(csv).toContain('"Sam, ""Ace""","Human"');
+    expect(csv).toContain('"Atlas","Bot (virtual)"');
   });
   test('row locking prevents concurrent commands from changing the same old version twice', async () => {
     const host = await guest('Concurrency host');
@@ -718,6 +768,8 @@ describe('persistent multiplayer service', () => {
     expect(digest(canonical({ z: 1, a: { c: 3, b: 2 } }))).toBe(digest(canonical({ a: { b: 2, c: 3 }, z: 1 })));
     for (const text of ['=HYPERLINK("bad")', '+SUM(1,2)', '-1+2', '@SUM(A1)', '\t=evil']) expect(csvCell(text)).toMatch(/^"'/);
     expect(csvCell('Sam "Ace"')).toBe('"Sam ""Ace"""');
+    for (const value of [-3050, 0, 3050]) expect(csvCell(value)).toBe(`"${value}"`);
+    expect(csvCell('-3050')).toBe(`"'-3050"`);
   });
   test('export cursors freeze the ledger and audit at their captured room snapshot', async () => {
     const host = await guest('Export snapshot');
@@ -728,5 +780,10 @@ describe('persistent multiplayer service', () => {
     expect((await store.ledger(room.id, snapshot.ledgerBefore)).entries).toHaveLength(1);
     expect((await store.audit(room.id, snapshot.auditBefore)).entries).toHaveLength(1);
     expect((await store.ledger(room.id)).entries).toHaveLength(2);
+    const captured = vi.spyOn(store, 'exportSnapshot').mockResolvedValueOnce(snapshot);
+    try {
+      await expectLedgerCsv(room, host);
+      expect(captured).toHaveBeenCalledWith(room.id, host.user.id);
+    } finally { captured.mockRestore(); }
   });
 });

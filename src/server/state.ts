@@ -1,11 +1,11 @@
 import { DEFAULT_SETTINGS, defaultHandRules, turnClockSettings, type HandHistory, type Room } from '../shared/model.js';
 
-export const ROOM_SCHEMA_VERSION = 6;
+export const ROOM_SCHEMA_VERSION = 7;
 
 // Legacy snapshots predate game variants. Their active hands must stay ordinary, single-run Hold'em.
 export function normalizeRoom(room: Room): Room {
   if (room.schemaVersion === ROOM_SCHEMA_VERSION) return room;
-  if (room.schemaVersion !== undefined && ![1, 2, 3, 4, 5].includes(room.schemaVersion))
+  if (room.schemaVersion !== undefined && ![1, 2, 3, 4, 5, 6].includes(room.schemaVersion))
     throw new Error('This room uses an unsupported saved-state version.');
   if (room.schemaVersion === undefined || room.schemaVersion === 1) {
     room.nextHandRules = defaultHandRules(room.settings);
@@ -40,6 +40,7 @@ export function normalizeRoom(room: Room): Room {
     player.timeBankHandsPlayed ??= 0;
   }
   if (room.hand) {
+    room.hand.rabbitBoards ??= null;
     room.hand.clock ??= turnClockSettings(room.settings);
     room.hand.baseDeadline ??= room.hand.deadline;
   }
@@ -49,6 +50,7 @@ export function normalizeRoom(room: Room): Room {
 }
 
 export function normalizeHistory(summary: HandHistory): HandHistory {
+  if (summary.rabbitBoards === undefined) summary = { ...summary, rabbitBoards: null };
   if (summary.rules !== undefined) return summary.rules.omahaAnte !== undefined && summary.rules.postflopCap !== undefined ? summary
     : { ...summary, rules: { ...summary.rules, omahaAnte: summary.rules.omahaAnte ?? 0, postflopCap: summary.rules.postflopCap ?? 0 } };
   return {

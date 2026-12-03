@@ -3,7 +3,7 @@ import type {
   Card, ChipTransfer, Command, FundingRequest, GameEvent, Hand, HandPlayer, HandRules,
   LegalActions, Player, Room, RoomSettings, RoomView, RunoutCount, TurnClockSettings,
 } from '../shared/model.js';
-import { availableBettingChips, defaultHandRules, handAnte, isBombPot, isDoubleBoard, isIndian, isLegacyIndianHand, isOmaha, isPotLimit, postflopCapRemaining, rulesGameLabel, supportsSevenDeuce, turnClockSettings } from '../shared/model.js';
+import { availableBettingChips, canRabbitChase, defaultHandRules, handAnte, isBombPot, isDoubleBoard, isIndian, isLegacyIndianHand, isOmaha, isPotLimit, postflopCapRemaining, rulesGameLabel, supportsSevenDeuce, turnClockSettings } from '../shared/model.js';
 import { evaluate, evaluateIndian, evaluateOmaha, shuffleDeck, type HandRank } from './cards.js';
 import { normalizeRoom, ROOM_SCHEMA_VERSION } from './state.js';
 import { isPlayerEmoji } from '../shared/emoji.js';
@@ -325,6 +325,19 @@ function dealBoardStreet(hand: Hand, boards: Card[][]) {
     for (let i = 0; i < count; i++) board.push(takeCard(hand));
 }
 
+function rabbitChase(room: Room, actorId: string, handId: string, fx: Effects, ctx: Context) {
+  const hand = room.hand;
+  if (!hand || hand.id !== handId) throw new GameError('That hand is no longer available to rabbit chase.', 409);
+  if (!hand.players.some(player => player.id === actorId))
+    throw new GameError('Only players dealt into this hand may rabbit chase.', 403);
+  if (!canRabbitChase(hand))
+    throw new GameError('Rabbit chasing requires an uncontested completed hand with undealt community cards.', 409);
+  const boards = hand.boards.map(board => [...board]);
+  while (boards[0]!.length < 5) dealBoardStreet(hand, boards);
+  hand.rabbitBoards = boards;
+  event(fx, ctx, 'rabbit', `${findPlayer(room, actorId).name} rabbit chased: ${boards.map(board => board.join(' ')).join(' / ')}. Hypothetical cards only; the hand result is unchanged.`, actorId);
+}
+
 function runOut(room: Room, count: RunoutCount, fx: Effects, ctx: Context) {
   const hand = room.hand!;
   const prefix = hand.runoutPrefix ?? hand.boards.map(board => [...board]);
@@ -466,7 +479,7 @@ function deal(room: Room, fx: Effects, ctx: Context) {
   const hand: Hand = {
     id: randomUUID(), number: room.handNumber, street: 'preflop', board: [], deck, burned: [], holeCards: {},
     rules, clock: turnClockSettings(room.settings), boards: isDoubleBoard(rules) ? [[], []] : [[]],
-    runoutBoards: [], runoutPrefix: null, runoutCount: 1, runoutVote: null, preflopPotAdjustment: 0, bounty: null,
+    runoutBoards: [], runoutPrefix: null, runoutCount: 1, runoutVote: null, rabbitBoards: null, preflopPotAdjustment: 0, bounty: null,
     players: eligible.map(player => ({ id: player.id, seat: player.seat, committed: 0, postflopCommitted: 0, streetBet: 0, folded: false, actedAtBet: null, lastAction: '' })),
     buttonSeat: button, smallBlindSeat: sb, bigBlindSeat: bb, currentBet: hasBlinds ? room.settings.bigBlind : 0,
     minRaise: room.settings.bigBlind, actorId: null, pot: 0, awardedPot: 0,
@@ -648,6 +661,15 @@ function assertHandCards(hand: Hand) {
   }
   if (legacyIndian && (hand.runoutCount !== 1 || hand.runoutVote || hand.runoutPrefix || hand.burned.length))
     throw new Error('Legacy one-card Indian poker has no community runouts or burns.');
+  if (hand.rabbitBoards !== null) {
+    validateBoards(hand.rabbitBoards);
+    if (hand.street !== 'complete' || hand.showdown || !boardCount || hand.board.length === 5 ||
+        hand.rabbitBoards.some((board, index) => board.length !== 5 ||
+          !sameCards(hand.boards[index]!, board.slice(0, hand.boards[index]!.length))))
+      throw new Error('Invalid rabbit boards or changed community prefix.');
+    boardCards.push(...hand.rabbitBoards.flatMap((board, index) => board.slice(hand.boards[index]!.length)));
+    expectedBurns += 3 - burnsAt(hand.board.length);
+  }
   if (hand.burned.length !== expectedBurns) throw new Error('Wrong number of burn cards for the dealt streets and runouts.');
   if (!legacyIndian) {
     const expectedLength = ({ preflop: 0, flop: 3, turn: 4, river: 5 } as const)[hand.street as Exclude<Hand['street'], 'complete'>];
@@ -772,7 +794,7 @@ export function createRoom(input: { id: string; code: string; name: string; host
 export function transition(original: Room, actorId: string, command: Command, ctx: Context): Transition {
   const room = normalizeRoom(structuredClone(original));
   const fx: Effects = { events: [], transfers: [] };
-  if (room.status === 'closed' && command.type !== 'reveal') throw new GameError('This session is closed. Its records are still available.', 409);
+  if (room.status === 'closed' && command.type !== 'reveal' && command.type !== 'rabbit') throw new GameError('This session is closed. Its records are still available.', 409);
   if (command.type !== 'join') findPlayer(room, actorId);
   switch (command.type) {
     case 'join': {
@@ -781,6 +803,7 @@ export function transition(original: Room, actorId: string, command: Command, ct
     }
     case 'act': act(room, actorId, command, fx, ctx); break;
     case 'reveal': revealCards(room, actorId, command, fx, ctx); break;
+    case 'rabbit': rabbitChase(room, actorId, command.handId, fx, ctx); break;
     case 'deal': requireHost(room, actorId); deal(room, fx, ctx); break;
     case 'next_hand':
       requireHost(room, actorId);

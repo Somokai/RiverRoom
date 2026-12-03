@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS rr_hand_reveals (
   PRIMARY KEY(room_id, hand_id, room_version),
   FOREIGN KEY(room_id, hand_id) REFERENCES rr_hands(room_id, hand_id)
 );
+CREATE TABLE IF NOT EXISTS rr_hand_rabbits (
+  room_id TEXT NOT NULL, hand_id TEXT NOT NULL,
+  boards JSONB NOT NULL CHECK (jsonb_typeof(boards) = 'array'),
+  PRIMARY KEY(room_id, hand_id),
+  FOREIGN KEY(room_id, hand_id) REFERENCES rr_hands(room_id, hand_id)
+);
 CREATE TABLE IF NOT EXISTS rr_player_hand_stats (
   room_id TEXT NOT NULL REFERENCES rr_rooms(id), hand_id TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES rr_users(id),
@@ -96,6 +102,9 @@ CREATE TRIGGER rr_hands_immutable BEFORE UPDATE OR DELETE ON rr_hands
   FOR EACH ROW EXECUTE FUNCTION rr_protect_history();
 DROP TRIGGER IF EXISTS rr_hand_reveals_immutable ON rr_hand_reveals;
 CREATE TRIGGER rr_hand_reveals_immutable BEFORE UPDATE OR DELETE ON rr_hand_reveals
+  FOR EACH ROW EXECUTE FUNCTION rr_protect_history();
+DROP TRIGGER IF EXISTS rr_hand_rabbits_immutable ON rr_hand_rabbits;
+CREATE TRIGGER rr_hand_rabbits_immutable BEFORE UPDATE OR DELETE ON rr_hand_rabbits
   FOR EACH ROW EXECUTE FUNCTION rr_protect_history();
 `;
 

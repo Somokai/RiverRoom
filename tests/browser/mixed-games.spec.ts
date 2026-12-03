@@ -19,7 +19,7 @@ function handView(base: RoomView, game: GameVariant = 'holdem'): RoomView {
   const now = Date.now();
   const hand: HandView = {
     id: 'fixture-hand-1', number: 1, rules, clock: turnClockSettings(room.settings), boards, board: boards[0] ?? [],
-    runoutBoards: [], runoutPrefix: null, runoutCount: 1, runoutVote: null, preflopPotAdjustment: 0, bounty: null,
+    runoutBoards: [], runoutPrefix: null, runoutCount: 1, runoutVote: null, rabbitBoards: null, preflopPotAdjustment: 0, bounty: null,
     street: game === 'omaha_bomb' ? 'flop' : 'preflop', players: participants, buttonSeat: 0,
     smallBlindSeat: anteOnly ? null : 0, bigBlindSeat: anteOnly ? null : 1,
     currentBet: anteOnly ? 0 : 100, minRaise: 100, actorId: room.youId, pot, awardedPot: 0,
@@ -693,7 +693,7 @@ test('double-board run tabs keep public prefixes and history identifies actual p
   const hand = state.room.hand!;
   state.hands = [{
     id: hand.id, number: hand.number, rules: hand.rules, board: hand.board, boards: hand.boards,
-    runoutBoards: hand.runoutBoards, runoutCount: hand.runoutCount, bounty: null, buttonSeat: 0,
+    runoutBoards: hand.runoutBoards, runoutCount: hand.runoutCount, rabbitBoards: null, bounty: null, buttonSeat: 0,
     pot: hand.awardedPot, completedAt: hand.completedAt!, showdown: hand.showdown, results: hand.results, revealed: {},
     balanceAfter: Object.fromEntries(state.room.players.map(player => [player.id, player.stack])), bountyAfter: {},
   }];
@@ -735,7 +735,7 @@ test('bounty receivables stay outside stacks and cash-outs and decode both ledge
   }];
   const hand = state.room.hand!;
   state.hands = [{
-    id: hand.id, number: 1, rules: hand.rules, board: hand.board, boards: hand.boards, runoutBoards: [], runoutCount: 1,
+    id: hand.id, number: 1, rules: hand.rules, board: hand.board, boards: hand.boards, runoutBoards: [], runoutCount: 1, rabbitBoards: null,
     bounty: hand.bounty, buttonSeat: 0, pot: 150, completedAt: hand.completedAt!, showdown: hand.showdown, results: hand.results,
     revealed: hand.revealed, balanceAfter: hand.balanceAfter, bountyAfter: hand.bountyAfter,
   }];

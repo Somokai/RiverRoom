@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, ShieldCheck, LoaderCircle, ArrowDown, Bot } from 'lucide-react';
 import { api } from './api';
-import { BountyNotice, CommunityBoards, Modal, PlayingCard, bountyLabel, ruleSummary, signedChips } from './ui';
+import { BountyNotice, CommunityBoards, Modal, PlayingCard, RabbitBoards, bountyLabel, ruleSummary, signedChips } from './ui';
 import { chips, handGameLabel, isLegacyIndianHand, money, type AuditRow, type HandHistory, type LedgerRow, type RoomView } from '../shared/model';
 
 export function Records({ room, tab, close }: { room: RoomView; tab: 'ledger' | 'hands' | 'audit'; close: () => void }) {
@@ -69,6 +69,7 @@ export function Records({ room, tab, close }: { room: RoomView; tab: 'ledger' | 
         <div className="history-board">{isLegacyIndianHand(hand) ? <span className="muted">Legacy one-card forehead poker · no community cards</span>
           : <CommunityBoards hand={hand} small complete />}<span className="history-pot">{chips(hand.pot)}<small>CHIPS AWARDED</small></span></div>
         {hand.runoutCount > 1 && <p className="history-rules">Run tabs share the already-public prefix. Pot shares below cover all {hand.runoutCount} runs.</p>}
+        <RabbitBoards hand={hand} />
         {hand.results.map((pot, index) => <div className="history-result" key={`${pot.potIndex}:${pot.boardIndex}:${pot.runoutIndex}:${index}`}>
           <span>{pot.potIndex === 0 ? 'Main pot' : `Side pot ${pot.potIndex}`}
             {!isLegacyIndianHand(hand) && <small>Run {pot.runoutIndex + 1} · Board {pot.boardIndex + 1}</small>}</span>

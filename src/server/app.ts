@@ -44,7 +44,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 }
 export function csvCell(value: unknown): string {
   let text = String(value ?? '');
-  if (/^[=+\-@\t\r\n]/.test(text)) text = `'${text}`;
+  if (typeof value !== 'number' && /^[=+\-@\t\r\n]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -285,19 +285,15 @@ export async function makeApp(store: Store, config: AppConfig) {
   app.get('/api/rooms/:id/integrity', requireUser, async (req: AuthRequest, res) => { const room = await authorizeRoom(req); res.json(await store.verifyAudit(room.id)); });
   app.get('/api/rooms/:id/export.csv', requireUser, async (req: AuthRequest, res) => {
     const snapshot = await store.exportSnapshot(String(req.params.id), req.identity!.id);
-    const room = snapshot.room;
+    const room = roomView(snapshot.room, req.identity!.id, new Set());
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="river-room-${room.code}-ledger.csv"`);
-    res.write('\uFEFFid,utc,transaction,type,player,from,to,chips,cash_amount,currency,note\r\n');
-    let before: number | undefined = snapshot.ledgerBefore;
-    do {
-      const page = await store.ledger(room.id, before, 500);
-      for (const entry of page.entries) {
-        res.write([entry.id, entry.at, entry.transactionId, entry.kind, room.players.find(player => player.id === entry.playerId)?.name ?? entry.playerId,
-          entry.from, entry.to, entry.chips, (entry.cashCents / 100).toFixed(2), room.settings.currency, entry.note].map(csvCell).join(',') + '\r\n');
-      }
-      before = page.nextCursor ?? undefined;
-    } while (before !== undefined);
+    res.write('\uFEFF' + ['Player', 'Player type', 'Total P/L including bounty (chips equivalent)', 'Chip P/L (chips)',
+      'Bounty balance (chips equivalent; unpaid)', 'In (chips)', 'Out (chips)', 'In play (chips)'].map(csvCell).join(',') + '\r\n');
+    for (const player of room.players) {
+      res.write([player.name, player.bot ? 'Bot (virtual)' : 'Human', player.net, player.chipNet,
+        player.bountyNet, player.buyIns, player.cashOuts, player.stack].map(csvCell).join(',') + '\r\n');
+    }
     res.end();
   });
   app.get('/api/rooms/:id/export.json', requireUser, async (req: AuthRequest, res) => {

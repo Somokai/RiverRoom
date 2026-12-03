@@ -107,6 +107,14 @@ export function ruleSummary(rules: HandRules, legacyIndian = false): string {
   return [...details, runs].join(' · ');
 }
 
+export function RabbitBoards({ hand }: { hand: Pick<Hand, 'id' | 'rabbitBoards'> }) {
+  if (!hand.rabbitBoards) return null;
+  return <section className="rabbit-boards" aria-label="Rabbit chase">
+    <p><b>Rabbit chase</b> - Hypothetical community cards only. The hand result is unchanged.</p>
+    <CommunityBoards hand={{ id: `${hand.id}-rabbit`, boards: hand.rabbitBoards, runoutBoards: [] }} small complete />
+  </section>;
+}
+
 export function CommunityBoards({ hand, small = false, complete = false, motion = false, onRunChange }: {
   hand: Pick<Hand, 'id' | 'boards' | 'runoutBoards'> & Partial<Pick<Hand, 'runoutVote'>>;
   small?: boolean; complete?: boolean; motion?: boolean; onRunChange?: () => void;

@@ -485,10 +485,21 @@ WebSocket, and exported views, including after reconnect. Decks and burns are ne
 sent over the client API or sockets.
 Full private snapshots remain in the database, which administrators must protect.
 
-CSV escapes spreadsheet-formula prefixes. Audit JSON includes all audit
-transactions, their transfer entries, and a redacted session snapshot.
-Export cursors are captured with the snapshot so new bets cannot change the
-contents of an export already in progress.
+Ledger CSV is a one-row-per-player summary matching the web ledger cards:
+player name and human/virtual-bot type, total P/L including bounty, chip P/L,
+separate unpaid bounty balance, chips in, chips out, and chips still in play.
+Amounts are in chips (bounties in chips equivalent), not currency or payments.
+A positive bounty balance is owed to the player; a negative balance is owed
+by the player. During a hand, chip P/L includes committed chips, while "In play"
+shows the remaining stack, just like the web summary.
+Numeric losses remain spreadsheet numbers; player names are quoted and
+spreadsheet-formula prefixes escaped.
+
+The full transfer ledger remains available in the web UI and ledger API.
+Audit JSON includes all audit transactions, their transfer entries, and a
+redacted session snapshot. Exports use a captured room snapshot, with audit
+cursors captured alongside it, so new bets cannot change an export already
+in progress.
 The live table journal keeps its latest 80 events for display; the complete
 database journal and exports are not truncated. Financial records are not
 automatically deleted when a player logs out or cashes out.

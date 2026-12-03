@@ -469,7 +469,7 @@ function historyOf(room: RoomView): HandHistory {
   const hand = room.hand!;
   return {
     id: hand.id, number: hand.number, board: hand.board, rules: hand.rules, boards: hand.boards,
-    runoutBoards: hand.runoutBoards, runoutCount: hand.runoutCount, bounty: hand.bounty, showdown: hand.showdown,
+    runoutBoards: hand.runoutBoards, runoutCount: hand.runoutCount, rabbitBoards: hand.rabbitBoards, bounty: hand.bounty, showdown: hand.showdown,
     buttonSeat: hand.buttonSeat, pot: hand.awardedPot, completedAt: hand.completedAt!, results: hand.results,
     revealed: hand.revealed, balanceAfter: hand.balanceAfter, bountyAfter: hand.bountyAfter,
   };
@@ -826,10 +826,13 @@ export async function verifyDeployment(input: DeploymentOptions): Promise<Deploy
       assertAudit(room.id, exported.audit, entries, integrity); report.counts.jsonExports++;
       const csv = await host.request(`/api/rooms/${room.id}/export.csv`);
       assert(csv.headers.get('content-type')?.includes('text/csv')); assert(csv.headers.get('content-disposition')?.startsWith('attachment;'));
-      const expected = entries.map(entry => [String(entry.id), entry.at, entry.transactionId, entry.kind,
-        room.players.find(player => player.id === entry.playerId)!.name, entry.from, entry.to, String(entry.chips),
-        (entry.cashCents / 100).toFixed(2), room.settings.currency, entry.note]);
-      assert.deepEqual(parseCsv(csv.text), [['id', 'utc', 'transaction', 'type', 'player', 'from', 'to', 'chips', 'cash_amount', 'currency', 'note'], ...expected]);
+      const expected = room.players.map(player => [player.name, player.bot ? 'Bot (virtual)' : 'Human',
+        ...[player.net, player.chipNet, player.bountyNet, player.buyIns, player.cashOuts, player.stack].map(String)]);
+      assert.deepEqual(parseCsv(csv.text), [
+        ['Player', 'Player type', 'Total P/L including bounty (chips equivalent)', 'Chip P/L (chips)',
+          'Bounty balance (chips equivalent; unpaid)', 'In (chips)', 'Out (chips)', 'In play (chips)'],
+        ...expected,
+      ]);
       report.counts.csvExports++; report.counts.ledgerEntries = entries.length; report.counts.auditRecords = audit.length;
       report.counts.bountyTransfers = entries.filter(entry => entry.kind === 'bounty').length;
     });

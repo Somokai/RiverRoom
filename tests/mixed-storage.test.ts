@@ -261,6 +261,47 @@ describe('voluntary reveal persistence', () => {
   });
 });
 
+describe('rabbit chase persistence', () => {
+  test('rabbit boards are atomic, retry-safe, append-only, and independent of outcomes and stats', async () => {
+    const host = await fresh();
+    const guest = await member(host.room);
+    let room = (await store.execute(guest.room.id, host.identity.id, randomUUID(), { type: 'deal' }, guest.room.version)).room;
+    room = (await store.execute(room.id, host.identity.id, randomUUID(), { type: 'act', action: 'fold' }, room.version)).room;
+    const beforeHistory = await store.hands(room.id);
+    const beforeAudit = await store.audit(room.id);
+    const beforeLedger = await store.ledger(room.id);
+    const beforeStats = await store.playerStats(host.identity.id);
+    const command: Command = { type: 'rabbit', handId: room.hand!.id };
+    const commandId = randomUUID();
+    const record = vi.spyOn(playerStats, 'recordPlayerStats').mockRejectedValueOnce(new Error('Synthetic rabbit failure'));
+    try {
+      await expect(store.execute(room.id, guest.user.id, commandId, command, room.version)).rejects.toThrow('Synthetic rabbit failure');
+    } finally { record.mockRestore(); }
+    expect(await store.getRoom(room.id)).toEqual(room);
+    expect(await store.hands(room.id)).toEqual(beforeHistory);
+    expect(await store.audit(room.id)).toEqual(beforeAudit);
+    expect((await db.query('SELECT hand_id FROM rr_hand_rabbits WHERE room_id=$1', [room.id])).rows).toEqual([]);
+    const chased = await store.execute(room.id, guest.user.id, commandId, command, room.version);
+    const history = (await store.hands(room.id)).entries[0]!;
+    expect(history.rabbitBoards).toEqual(chased.room.hand!.rabbitBoards);
+    expect({ ...history, rabbitBoards: null }).toEqual(beforeHistory.entries[0]);
+    expect(await store.ledger(room.id)).toEqual(beforeLedger);
+    expect(await store.playerStats(host.identity.id)).toEqual(beforeStats);
+    expect((await store.execute(room.id, guest.user.id, commandId, command, room.version)).duplicate).toBe(true);
+    await expect(store.execute(room.id, host.identity.id, randomUUID(), command, room.version)).rejects.toThrow('changed');
+    expect((await store.verifyAudit(room.id)).valid).toBe(true);
+    expect((await db.query<{ summary: HandHistory }>('SELECT summary FROM rr_hands WHERE room_id=$1', [room.id])).rows[0]!.summary)
+      .toEqual(beforeHistory.entries[0]);
+    await expect(db.query('UPDATE rr_hand_rabbits SET boards=boards WHERE room_id=$1', [room.id])).rejects.toThrow('append-only');
+    await expect(db.query('DELETE FROM rr_hand_rabbits WHERE room_id=$1', [room.id])).rejects.toThrow('append-only');
+    const next = await store.execute(room.id, host.identity.id, randomUUID(), { type: 'deal' }, chased.room.version);
+    expect(next.room.hand!.rabbitBoards).toBeNull();
+    expect((await new Store(db).hands(room.id)).entries[0]).toEqual(history);
+    const { rabbitBoards: _rabbit, ...oldHistory } = history;
+    expect(normalizeHistory(oldHistory as HandHistory).rabbitBoards).toBeNull();
+  });
+});
+
 describe('mixed-game persistence and migration', () => {
   test('the new default accepts a 500-chip initial buy-in and rejects 499', async () => {
     expect(DEFAULT_SETTINGS.minBuyIn).toBe(500);
@@ -377,7 +418,7 @@ describe('mixed-game persistence and migration', () => {
     await db.query('INSERT INTO rr_hands(room_id,hand_id,hand_number,summary) VALUES($1,$2,$3,$4::jsonb)',
       [host.room.id, raw.id, raw.number, JSON.stringify(raw)]);
     const history = (await store.hands(host.room.id)).entries[0]!;
-    expect(history).toEqual({ ...raw, rules: { ...oldRules, omahaAnte: 0 } });
+    expect(history).toEqual({ ...raw, rabbitBoards: null, rules: { ...oldRules, omahaAnte: 0 } });
     expect(normalizeHistory(history)).toEqual(history);
     const persisted = (await db.query<{ summary: unknown }>('SELECT summary FROM rr_hands WHERE room_id=$1', [host.room.id])).rows[0]!.summary;
     expect(persisted).toEqual(raw);
