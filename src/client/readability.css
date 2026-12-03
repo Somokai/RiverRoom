@@ -90,6 +90,13 @@ button:disabled, .profile-emoji-button[aria-disabled="true"] { opacity: .6; }
 .bankroll-details > span { gap: 12px; }
 .table-footer > div { flex-wrap: wrap; }
 .motion-preference select { max-width: none; }
+.turn-alert-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; }
+.turn-alert-controls > span { color: var(--muted); font-size: var(--text-caption); }
+.action-console.your-turn { border-color: var(--gold); box-shadow: 0 0 0 3px #e4c17d40; }
+.your-turn .turn-heading { color: var(--gold); }
+.your-turn .turn-heading::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); margin-right: 10px; animation: turn-attention-pulse 2s ease-in-out 3; }
+@keyframes turn-attention-pulse { 50% { transform: scale(1.35); } }
+@media (prefers-reduced-motion: reduce) { .your-turn .turn-heading::before { animation: none; } }
 
 .session-results-table { width: 100%; border-collapse: collapse; font-size: var(--text-body); text-align: right; font-variant-numeric: tabular-nums; }
 .session-results-caption { text-align: left; color: var(--gold); font-size: 1.125rem; padding: 0 0 12px; }
