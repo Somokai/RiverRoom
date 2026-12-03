@@ -45,6 +45,59 @@ function rig(cards: string[]) {
   expect(new Set(cards).size).toBe(cards.length);
   return [...cards, ...makeDeck().filter(card => !cards.includes(card))];
 }
+
+describe('rebuy and showdown review windows', () => {
+  test('showdowns allow thirty seconds and early system deals cannot bypass the saved deadline', () => {
+    let room = checkDown(start(table([1000, 1000], { autoDeal: true })));
+    expect(room.hand!.showdown).toBe(true);
+    expect(room.nextHandAt).toBe(room.hand!.completedAt! + 30_000);
+    const before = structuredClone(room);
+    expect(() => transition(room, 'p0', { type: 'deal' }, { now: room.nextHandAt! - 1, system: true })).toThrow('review window');
+    expect(room).toEqual(before);
+    const next = transition(room, 'p0', { type: 'deal' }, { now: room.nextHandAt!, system: true });
+    verifyTransfers(room, next.room, next.transfers);
+    expect(next.room.hand!.number).toBe(2);
+  });
+
+  test('busted players get a review window and explicit funding preserves it; ordinary folds keep eight seconds', () => {
+    let room = start(table([1000, 1000], { autoDeal: true }),
+      rig(['Kc', 'Ac', 'Kd', 'Ad', '2s', '2c', '3d', '7h', '4s', '9c', '5s', 'Ts']));
+    room = act(room, 'raise', 1000);
+    room = act(room, 'call');
+    expect(room.hand!.street).toBe('complete');
+    expect(room.players.some(player => player.stack === 0)).toBe(true);
+    expect(room.nextHandAt).toBe(room.hand!.completedAt! + 30_000);
+    const deadline = room.nextHandAt;
+    room = apply(room, 'p1', { type: 'fund', amount: 1000 });
+    expect(room.nextHandAt).toBe(deadline);
+    room = apply(room, 'p0', { type: 'approve', requestId: room.requests.at(-1)!.id, approve: true });
+    expect(room.nextHandAt).toBe(deadline);
+    let ordinary = start(table([1000, 1000], { autoDeal: true }));
+    ordinary = act(ordinary, 'fold');
+    expect(ordinary.hand!.showdown).toBe(false);
+    expect(ordinary.nextHandAt).toBe(ordinary.hand!.completedAt! + 8000);
+  });
+
+  test('seated players can hold completed hands, but only the host resumes or pauses active play', () => {
+    const active = start(table([1000, 1000], { autoDeal: true }));
+    expect(() => apply(active, 'p1', { type: 'pause', value: true })).toThrow('Only the host');
+    let room = checkDown(active);
+    const before = structuredClone(room.hand);
+    const balances = room.players.map(player => [player.stack, player.buyIns, player.cashOuts, player.bountyNet]);
+    room = apply(room, 'p1', { type: 'pause', value: true });
+    expect(room.paused).toBe(true);
+    expect(room.nextHandAt).toBeNull();
+    expect(room.hand).toEqual(before);
+    expect(room.players.map(player => [player.stack, player.buyIns, player.cashOuts, player.bountyNet])).toEqual(balances);
+    expect(() => apply(room, 'p1', { type: 'pause', value: false })).toThrow('Only the host');
+    room = apply(room, 'p0', { type: 'pause', value: false });
+    expect(room.nextHandAt).toBe(now + 30_000);
+    room = apply(room, 'p0', {
+      type: 'settings', smallBlind: 10, bigBlind: 20, ante: 0, autoDeal: true, turnSeconds: 45, allowRebuys: true,
+    });
+    expect(room.nextHandAt).toBe(now + 30_000);
+  });
+});
 const stack = (room: Room, id: string) => room.players.find(player => player.id === id)!.stack;
 
 describe('card evaluation and fair deck construction', () => {

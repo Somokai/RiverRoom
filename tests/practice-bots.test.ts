@@ -139,7 +139,8 @@ describe('explicit virtual practice funding', () => {
     room = apply(room, 'host', { type: 'fund_bot', playerId: botId, amount: 100 });
     expect(room.nextHandAt).toBe(nextHandAt);
     expect(room.players.filter(player => player.stack > 0 && !player.sittingOut)).toHaveLength(2);
-    room = apply(room, 'host', { type: 'deal' }, { system: true });
+    expect(() => apply(room, 'host', { type: 'deal' }, { system: true, now: nextHandAt! - 1 })).toThrow('review window');
+    room = apply(room, 'host', { type: 'deal' }, { system: true, now: nextHandAt! });
     expect(room.handNumber).toBe(2);
     expect(room.hand?.players.map(player => player.id)).toContain(botId);
   });
