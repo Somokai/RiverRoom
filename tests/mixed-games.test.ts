@@ -952,7 +952,7 @@ describe('legacy state and history remain ordinary single-run Holdem', () => {
 
   test('current-format bounty reveals never overwrite the explicit showdown=false history field', () => {
     const history: HandHistory = {
-      id: 'bounty-fold-hand', number: 14, board: [], boards: [[]], runoutBoards: [[[]]], runoutCount: 1,
+      id: 'bounty-fold-hand', number: 14, board: [], boards: [[]], runoutBoards: [[[]]], runoutCount: 1, rabbitBoards: null,
       rules: { ...defaultHandRules(), sevenDeuceBounty: 25 }, showdown: false,
       bounty: { winnerId: 'a', payerIds: ['b'], amount: 25, totalAmount: 25 }, bountyAfter: { a: 25, b: -25 },
       buttonSeat: 0, pot: 40, completedAt: 1_800_000_000_000,

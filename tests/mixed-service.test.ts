@@ -455,16 +455,21 @@ describe('mixed-game HTTP commands against real, isolated in-memory PostgreSQL',
     const csv = await fetch(`${base}/api/rooms/${room.id}/export.csv`, { headers: { Cookie: other.cookie } });
     expect(csv.status).toBe(200);
     expect(csv.headers.get('content-type')).toContain('text/csv');
-    const bountyLines = (await csv.text()).split(/\r?\n/).filter(line => line.includes(',"bounty",'));
-    expect(bountyLines).toHaveLength(1);
-    expect(bountyLines[0]).toContain(
-      `"bounty","${other.user.name}","bounty:${other.user.id}","bounty:${host.user.id}","1000","40.00","USD"`,
-    );
+    expect((await csv.text()).trimEnd().split('\r\n').slice(1)).toEqual([
+      `"${host.user.name}","Human","1060","60","1000","60","0","120"`,
+      `"${other.user.name}","Human","-1060","-60","-1000","60","0","0"`,
+    ]);
     const summary = (await api('/rooms', other)).json.rooms.find((item: { id: string }) => item.id === room.id);
     expect(summary).toMatchObject({ bountyNet: -1000, chipNet: -60, net: -1060, stack: 0, buyIns: 60 });
     room = await accepted(room, host, { type: 'close' });
     expect(room.players.map(player => [player.stack, player.cashOuts, player.bountyNet, player.net]))
       .toEqual([[0, 120, 1000, 1060], [0, 0, -1000, -1060]]);
+    const closedCsv = await fetch(`${base}/api/rooms/${room.id}/export.csv`, { headers: { Cookie: other.cookie } });
+    expect(closedCsv.status).toBe(200);
+    expect((await closedCsv.text()).trimEnd().split('\r\n').slice(1)).toEqual([
+      `"${host.user.name}","Human","1060","60","1000","60","120","0"`,
+      `"${other.user.name}","Human","-1060","-60","-1000","60","0","0"`,
+    ]);
     expect((await allLedger(room.id)).filter(entry => entry.kind === 'bounty')).toHaveLength(1);
     expect((await store.verifyAudit(room.id)).valid).toBe(true);
   });

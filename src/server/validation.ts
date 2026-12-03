@@ -45,6 +45,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reveal'), handId: z.string().uuid(),
     cardIndexes: z.array(z.number().int().min(0).max(3)).min(1).max(4)
       .refine(indexes => new Set(indexes).size === indexes.length, 'Choose each card only once.') }).strict(),
+  z.object({ type: z.literal('rabbit'), handId: z.string().uuid() }).strict(),
   z.object({ type: z.literal('fund'), amount }),
   z.object({ type: z.literal('approve'), requestId: z.string().uuid(), approve: z.boolean() }),
   z.object({ type: z.literal('cash_out') }),

@@ -162,6 +162,8 @@ export interface Hand {
   runoutPrefix: Card[][] | null;
   runoutCount: RunoutCount;
   runoutVote: RunoutVote | null;
+  // Hypothetical full boards, kept separate from the cards actually played.
+  rabbitBoards: Card[][] | null;
   preflopPotAdjustment: number;
   bounty: BountyAward | null;
   deck: Card[];
@@ -260,6 +262,7 @@ export type Command =
   | { type: 'deal' }
   | { type: 'act'; action: 'fold' | 'check' | 'call' | 'raise'; amount?: number }
   | { type: 'reveal'; handId: string; cardIndexes: number[] }
+  | { type: 'rabbit'; handId: string }
   | { type: 'fund'; amount: number }
   | { type: 'approve'; requestId: string; approve: boolean }
   | { type: 'cash_out' }
@@ -381,6 +384,7 @@ export interface HandHistory {
   boards: Card[][];
   runoutBoards: Card[][][];
   runoutCount: RunoutCount;
+  rabbitBoards: Card[][] | null;
   bounty: BountyAward | null;
   showdown: boolean;
   buttonSeat: number;
@@ -390,6 +394,11 @@ export interface HandHistory {
   revealed: Record<string, Card[]>;
   balanceAfter: Record<string, number>;
   bountyAfter: Record<string, number>;
+}
+
+export function canRabbitChase(hand: Pick<Hand, 'street' | 'showdown' | 'boards' | 'rabbitBoards'>): boolean {
+  return hand.street === 'complete' && !hand.showdown && hand.rabbitBoards === null &&
+    hand.boards.length > 0 && hand.boards[0]!.length < 5;
 }
 
 export function boardRuns(hand: Pick<Hand, 'boards' | 'runoutBoards'>): Card[][][] {

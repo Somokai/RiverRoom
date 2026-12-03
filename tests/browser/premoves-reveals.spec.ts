@@ -53,6 +53,50 @@ async function setup(page: Page, browser: Browser, origin: string, count = 2, ga
     close: async () => { for (const context of contexts) await context.close(); } };
 }
 
+for (const game of ['holdem', 'omaha_bomb'] as const) {
+  test(`${game}: on-table rabbit chasing works on desktop and mobile without changing the awarded hand`, async ({ page, browser, baseURL }) => {
+    const fixture = await setup(page, browser, baseURL!, 2, game);
+    const { host, clients, current, command, errors } = fixture;
+    const guest = clients[1]!;
+    try {
+      await guest.page.setViewportSize({ width: 390, height: 844 });
+      const dealt = await command(host, { type: 'deal' });
+      await expect(guest.page.getByRole('button', { name: 'Rabbit chase', exact: true })).toHaveCount(0);
+      const completed = await command(clients.find(client => client.user.id === dealt.hand!.actorId)!, { type: 'act', action: 'fold' });
+      const baseline = await current(guest);
+      await guest.page.getByRole('region', { name: 'Poker table', exact: true }).getByRole('button', { name: 'Rabbit chase', exact: true }).click();
+      for (const client of clients) {
+        const table = client.page.getByRole('region', { name: 'Poker table', exact: true });
+        const rabbit = table.getByRole('region', { name: 'Rabbit chase', exact: true });
+        await expect(rabbit).toContainText('hypothetical cards');
+        const boardCount = game === 'omaha_bomb' ? 2 : 1;
+        await expect(rabbit.locator('.playing-card')).toHaveCount(5 * boardCount);
+        await expect(table.locator('.board-cards')).toHaveCount(boardCount);
+        const tableBounds = (await table.boundingBox())!;
+        const rabbitBounds = (await rabbit.boundingBox())!;
+        expect(rabbitBounds.x).toBeGreaterThanOrEqual(tableBounds.x);
+        expect(rabbitBounds.y).toBeGreaterThanOrEqual(tableBounds.y);
+        expect(rabbitBounds.x + rabbitBounds.width).toBeLessThanOrEqual(tableBounds.x + tableBounds.width);
+        expect(rabbitBounds.y + rabbitBounds.height).toBeLessThanOrEqual(tableBounds.y + tableBounds.height);
+        await expect(client.page.locator('.action-console .rabbit-boards')).toHaveCount(0);
+        await expect(client.page.getByRole('button', { name: 'Rabbit chase', exact: true })).toHaveCount(0);
+      }
+      const chased = await current(guest);
+      expect(chased.hand!.boards).toEqual(completed.hand!.boards);
+      expect(chased.hand!.results).toEqual(completed.hand!.results);
+      expect(chased.players.map(player => [player.stack, player.cards])).toEqual(baseline.players.map(player => [player.stack, player.cards]));
+      await guest.page.reload();
+      await expect(guest.page.getByRole('region', { name: 'Rabbit chase' })).toBeVisible();
+      await command(host, { type: 'deal' });
+      await expect(page.getByRole('region', { name: 'Rabbit chase' })).toHaveCount(0);
+      await page.getByRole('button', { name: /Hand history/ }).click();
+      const history = page.getByRole('dialog').getByRole('region', { name: 'Rabbit chase' });
+      await expect(history.locator('.playing-card')).toHaveCount(game === 'omaha_bomb' ? 10 : 5);
+      expect(errors).toEqual([]);
+    } finally { await fixture.close(); }
+  });
+}
+
 test('premoves cancel an invalid check, fold to a bet, and check for free exactly once', async ({ page, browser, baseURL }) => {
   const fixture = await setup(page, browser, baseURL!, 3);
   const { host, clients, current, command, errors } = fixture;

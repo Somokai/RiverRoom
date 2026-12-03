@@ -1,6 +1,6 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { Bot, Pause, Crown, WifiOff, Spade, MessageCircle, VolumeX } from 'lucide-react';
-import { chips, handGameLabel, isIndian, isLegacyIndianHand, isOmaha, postflopCapRemaining, rulesGameLabel, type RoomView } from '../shared/model';
+import { canRabbitChase, chips, handGameLabel, isIndian, isLegacyIndianHand, isOmaha, postflopCapRemaining, rulesGameLabel, type RoomView } from '../shared/model';
 import { EMOTES, type EmoteId, type TableEmote } from '../shared/emotes';
 import { ChipStack, CommunityBoards, PlayerName, PlayingCard, cardLabel } from './ui';
 import { useCountdown } from './clock';
@@ -10,13 +10,14 @@ import { EmoteMenu } from './EmoteMenu';
 import { HandResults } from './HandSummary';
 
 export const PokerTable = memo(function PokerTable({ room, timeOffset, onChooseEmoji, emojiDisabled = false, live = false, animations = true,
-  emotes, mutedEmotes, onEmote, onToggleMute, emoteDisabled, emoteSending, emoteCooldownUntil, emoteError, onReveal, revealDisabled }: {
+  emotes, mutedEmotes, onEmote, onToggleMute, emoteDisabled, emoteSending, emoteCooldownUntil, emoteError, onReveal, revealDisabled, onRabbit, rabbitDisabled }: {
   room: RoomView; timeOffset: number; onChooseEmoji?: () => void; emojiDisabled?: boolean;
   live?: boolean; animations?: boolean;
   emotes: Readonly<Record<string, { event: TableEmote }>>; mutedEmotes: ReadonlySet<string>;
   onEmote: (emote: EmoteId) => Promise<boolean>; onToggleMute: (playerId: string) => void;
   emoteDisabled: boolean; emoteSending: boolean; emoteCooldownUntil: number; emoteError: string;
   onReveal: (handId: string, cardIndexes: number[]) => void; revealDisabled: boolean;
+  onRabbit: (handId: string) => void; rabbitDisabled: boolean;
 }) {
   const motion = useTableAnimations(room, live, animations, Object.values(emotes).map(item => item.event.id).join(':'));
   const [menu, setMenu] = useState<{ playerId: string; anchor: HTMLElement } | null>(null);
@@ -77,8 +78,16 @@ export const PokerTable = memo(function PokerTable({ room, timeOffset, onChooseE
         aria-description={active ? `Total including street wagers: ${chips(hand.pot)} chips` : undefined}>
         <span className="table-deck" data-motion-deck aria-hidden="true"><i /><i /><i /></span>
         <span className={`collected-chips ${motion.pot === 0 ? 'collected-chips-empty' : ''}`}><ChipStack small gold /></span>
-        <strong>{chips(motion.pot)}</strong></div>
-        {!legacyIndian && <CommunityBoards hand={hand} motion onRunChange={motion.cancel} />}
+        <strong>{chips(motion.pot)}</strong>
+        {!!hero.hand && canRabbitChase(hand) && <button className="button button-small button-outline table-rabbit-button"
+          disabled={rabbitDisabled} title="Reveal the remaining community cards to everyone. Results stay unchanged."
+          onClick={() => onRabbit(hand.id)}>Rabbit chase</button>}
+        </div>
+        {hand.rabbitBoards ? <section className="table-rabbit" aria-label="Rabbit chase"
+          aria-description="Hypothetical community cards only. The hand result is unchanged.">
+          <span className="table-rabbit-label">Rabbit chase - hypothetical cards</span>
+          <CommunityBoards hand={{ id: `${hand.id}-rabbit`, boards: hand.rabbitBoards, runoutBoards: [] }} />
+        </section> : !legacyIndian && <CommunityBoards hand={hand} motion onRunChange={motion.cancel} />}
         {hand.street === 'complete' && <div className="hand-outcome" role="img"
           aria-label={winnerLabel} title={winnerLabel}><Crown size={14} aria-hidden="true" /><span>{winnerNames ? `${winnerNames} won` : 'Hand complete'}</span></div>}
       </> : <div className="waiting-table" role="img" aria-label="Waiting for the first hand"><Spade size={35} strokeWidth={1} aria-hidden="true" /></div>}

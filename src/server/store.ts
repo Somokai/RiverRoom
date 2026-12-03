@@ -160,7 +160,7 @@ export class Store {
       const summary: HandHistory = {
         id: hand.id, number: hand.number, board: hand.board, buttonSeat: hand.buttonSeat,
         rules: hand.rules, boards: hand.boards, runoutBoards: hand.runoutBoards, runoutCount: hand.runoutCount,
-        bounty: hand.bounty, bountyAfter: hand.bountyAfter, showdown: hand.showdown,
+        bounty: hand.bounty, bountyAfter: hand.bountyAfter, showdown: hand.showdown, rabbitBoards: hand.rabbitBoards,
         pot: hand.awardedPot, completedAt: hand.completedAt!, results: hand.results,
         revealed: hand.revealed, balanceAfter: hand.balanceAfter,
       };
@@ -170,6 +170,9 @@ export class Store {
       await tx.query(
         'INSERT INTO rr_hand_reveals(room_id,hand_id,room_version,revealed) VALUES($1,$2,$3,$4::jsonb)',
         [room.id, hand.id, room.version, JSON.stringify(hand.revealed)]);
+    } else if (hand?.street === 'complete' && command === 'rabbit') {
+      await tx.query('INSERT INTO rr_hand_rabbits(room_id,hand_id,boards) VALUES($1,$2,$3::jsonb)',
+        [room.id, hand.id, JSON.stringify(hand.rabbitBoards)]);
     }
     await recordPlayerStats(tx, before, result, actorId, command);
   }
@@ -271,17 +274,18 @@ export class Store {
     return { entries, nextCursor: rows.rows.length > limit ? entries.at(-1)!.seq : null };
   }
   async hands(roomId: string, before?: number): Promise<{ entries: HandHistory[]; nextCursor: number | null }> {
-    const rows = await this.db.query<{ summary: HandHistory; revealed: HandHistory['revealed'] | null }>(
-      `SELECT h.summary, r.revealed FROM rr_hands h
+    const rows = await this.db.query<{ summary: HandHistory; revealed: HandHistory['revealed'] | null; rabbit_boards: HandHistory['rabbitBoards'] }>(
+      `SELECT h.summary, r.revealed, rabbit.boards AS rabbit_boards FROM rr_hands h
        LEFT JOIN LATERAL (
          SELECT revealed FROM rr_hand_reveals WHERE room_id=h.room_id AND hand_id=h.hand_id
          ORDER BY room_version DESC LIMIT 1
        ) r ON TRUE
+       LEFT JOIN rr_hand_rabbits rabbit ON rabbit.room_id=h.room_id AND rabbit.hand_id=h.hand_id
        WHERE h.room_id=$1 AND ($2::integer IS NULL OR h.hand_number<$2) ORDER BY h.hand_number DESC LIMIT 31`,
       [roomId, before ?? null]);
     const entries = rows.rows.slice(0, 30).map(row => {
       const summary = normalizeHistory(row.summary);
-      return row.revealed ? { ...summary, revealed: row.revealed } : summary;
+      return { ...summary, revealed: row.revealed ?? summary.revealed, rabbitBoards: row.rabbit_boards ?? summary.rabbitBoards };
     });
     return { entries, nextCursor: rows.rows.length > 30 ? entries.at(-1)!.number : null };
   }

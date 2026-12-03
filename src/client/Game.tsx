@@ -277,6 +277,7 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
           <span>Hand <b>#{room.handNumber.toString().padStart(3, '0')}</b></span></div>
         <PokerTable room={room} timeOffset={timeOffset} onChooseEmoji={open ? openEmoji : undefined} emojiDisabled={disable}
           live={connected} animations={motion.enabled} onReveal={revealCards} revealDisabled={busy || !connected}
+          onRabbit={handId => void command({ type: 'rabbit', handId })} rabbitDisabled={busy || !connected}
           emotes={emotes.active} mutedEmotes={emotes.muted} onEmote={emotes.send} onToggleMute={emotes.toggleMute}
           emoteDisabled={!connected || !open} emoteSending={emotes.sending} emoteCooldownUntil={emotes.cooldownUntil} emoteError={emotes.error} />
         <div className={`action-console ${legal.canAct && !runoutVote ? 'your-turn' : ''}`}>
