@@ -247,6 +247,11 @@ remaining boards after its flops. Already-dealt community prefixes are shared;
 each run gets distinct remaining cards and burns.
 
 Each side pot is split by board, then by runout, then among tied winners.
+All completed runouts are shown together on the felt, labeled by run and board;
+no tab switching is needed to compare them. The table expands vertically on
+desktop and phones to keep cards clear of player seats and controls. During
+runout voting only the already-public board prefixes are displayed. The hand
+history retains its keyboard-accessible run tabs for compact browsing.
 Whole-chip remainders go to the earlier board, earlier run, then the tied seat
 clockwise left of the button. History and exports retain every board and the
 indexed awards, rather than only the first run.
@@ -301,7 +306,7 @@ them outside the app. Bot-related amounts remain virtual.
   turn clocks update immediately rather than waiting for the visuals.
   **Animations** below the table offers **Follow system**, **On**, and **Off**,
   saved in this browser. Follow system respects reduced motion. Resizing,
-  disconnecting, changing board-run tabs, or switching away cancels movement;
+  disconnecting, resizing, or switching away cancels movement;
   reconnects and missed updates show current state without replaying old hands.
 - Seat emotes: right-click your name (or use its speech-bubble button) to say
   **Hello**, **Nice hand!**, **Sorry...**, or **Well played**. Emotes appear above

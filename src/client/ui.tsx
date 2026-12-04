@@ -115,9 +115,9 @@ export function RabbitBoards({ hand }: { hand: Pick<Hand, 'id' | 'rabbitBoards'>
   </section>;
 }
 
-export function CommunityBoards({ hand, small = false, complete = false, motion = false, onRunChange }: {
+export function CommunityBoards({ hand, small = false, complete = false, motion = false, allRuns = false, onRunChange }: {
   hand: Pick<Hand, 'id' | 'boards' | 'runoutBoards'> & Partial<Pick<Hand, 'runoutVote'>>;
-  small?: boolean; complete?: boolean; motion?: boolean; onRunChange?: () => void;
+  small?: boolean; complete?: boolean; motion?: boolean; allRuns?: boolean; onRunChange?: () => void;
 }) {
   const id = useId();
   const [selection, setSelection] = useState({ handId: hand.id, run: 0 });
@@ -125,6 +125,21 @@ export function CommunityBoards({ hand, small = false, complete = false, motion 
   const selected = selection.handId === hand.id ? Math.min(selection.run, runs.length - 1) : 0;
   const boards = runs[selected] ?? [];
   if (!boards.length) return null;
+  const renderBoards = (boards: Card[][], runIndex: number) => boards.map((cards, boardIndex) => <div className="community-board" role="group"
+    aria-label={`Run ${runIndex + 1}, board ${boardIndex + 1}`} key={boardIndex}>
+    {boards.length > 1 && <span className="board-label">Board {boardIndex + 1}</span>}
+    {complete && !cards.length ? <span className="empty-board">Won without community cards</span>
+      : <div className="board-cards">{Array.from({ length: 5 }, (_, index) => <PlayingCard
+        key={`${hand.id}:${runIndex}:${boardIndex}:${cards[index] ?? index}`}
+        card={cards[index]} placeholder={!cards[index]} small={small} index={index}
+        motionKey={motion ? boardCardKey(runIndex, boardIndex, index) : undefined} />)}</div>}
+  </div>);
+  if (allRuns && runs.length > 1) return <div className="community-boards all-runouts" role="group" aria-label="All board runs">
+    {runs.map((boards, runIndex) => <section className="felt-run" key={`${hand.id}:${runIndex}`} aria-label={`Run ${runIndex + 1}`}>
+      <span className="felt-run-label">Run {runIndex + 1}</span>
+      <div className="boards-panel">{renderBoards(boards, runIndex)}</div>
+    </section>)}
+  </div>;
   return <div className={`community-boards ${boards.length > 1 ? 'dual-board' : ''} ${small ? 'history-boards' : ''}`}>
     {runs.length > 1 && <div className="run-tabs" role="tablist" aria-label="Board runs">
       {runs.map((_, index) => <button key={index} type="button" role="tab" id={`${id}-tab-${index}`}
@@ -143,15 +158,7 @@ export function CommunityBoards({ hand, small = false, complete = false, motion 
     </div>}
     <div className="boards-panel" id={`${id}-panel`} role={runs.length > 1 ? 'tabpanel' : undefined}
       aria-labelledby={runs.length > 1 ? `${id}-tab-${selected}` : undefined} tabIndex={runs.length > 1 ? 0 : undefined}>
-      {boards.map((cards, boardIndex) => <div className="community-board" role="group"
-        aria-label={`Run ${selected + 1}, board ${boardIndex + 1}`} key={boardIndex}>
-        {boards.length > 1 && <span className="board-label">Board {boardIndex + 1}</span>}
-        {complete && !cards.length ? <span className="empty-board">Won without community cards</span>
-          : <div className="board-cards">{Array.from({ length: 5 }, (_, index) => <PlayingCard
-            key={`${hand.id}:${selected}:${boardIndex}:${cards[index] ?? index}`}
-            card={cards[index]} placeholder={!cards[index]} small={small} index={index}
-            motionKey={motion ? boardCardKey(selected, boardIndex, index) : undefined} />)}</div>}
-      </div>)}
+      {renderBoards(boards, selected)}
     </div>
   </div>;
 }

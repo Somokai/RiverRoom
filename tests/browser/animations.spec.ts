@@ -319,7 +319,8 @@ test('community streets and multi-run showdowns animate only visible new cards',
       await expect(page.getByRole('dialog')).toContainText('You are out of chips');
       await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
     }
-    await page.getByRole('tab', { name: 'Run 2', exact: true }).click();
+    await expect(page.locator('.community .run-tabs')).toHaveCount(0);
+    await expect(page.locator('.community .board-cards')).toHaveCount(2);
     await expect(page.locator('.table-motion-layer')).toHaveCount(0);
     await expect(page.locator('[data-winning-animation]')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true }).locator('.card-face')).toHaveCount(5);

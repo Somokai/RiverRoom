@@ -618,7 +618,90 @@ test('real three-player Indian hand posts configured antes, reveals a fold immed
   }
 });
 
-test('double-board run tabs keep public prefixes and history identifies actual pot, board and run indexes', async ({ page, baseURL }, testInfo) => {
+for (const game of ['holdem', 'omaha_bomb'] as const) {
+  for (const runCount of [2, 3]) {
+    for (const seats of [2, 9]) {
+      test(`simultaneous ${game} runouts fit ${seats} seats with ${runCount} runs across screen sizes`, async ({ page, baseURL }, testInfo) => {
+        const state = await openFixture(page, baseURL!, base => {
+          const room = handView(base, game);
+          room.settings.maxSeats = seats;
+          const hero = room.players[0]!;
+          const opponent = room.players[1]!;
+          room.players = Array.from({ length: seats }, (_, seat) => {
+            const player = structuredClone(seat === 0 ? hero : opponent);
+            player.id = seat === 0 ? hero.id : `runout-seat-${seat}`;
+            player.name = seat === 0 ? hero.name : `Player ${seat + 1}`;
+            player.seat = seat;
+            player.hand = { ...player.hand!, id: player.id, seat };
+            return player;
+          });
+          const hand = room.hand!;
+          hand.players = room.players.map(player => player.hand!);
+          hand.street = 'complete';
+          hand.showdown = true;
+          hand.actorId = null;
+          hand.deadline = null;
+          hand.completedAt = Date.now();
+          hand.rules.maxRunouts = 3;
+          hand.runoutCount = runCount as 2 | 3;
+          hand.runoutBoards = [
+            [['2h', '3c', '4s', '8h', '9s'], ['5d', '6h', '7c', 'Td', 'Js']],
+            [['2h', '3c', '4s', '8d', '9c'], ['5d', '6h', '7c', 'Th', 'Jc']],
+            [['2h', '3c', '4s', '8s', '9h'], ['5d', '6h', '7c', 'Ts', 'Jh']],
+          ].slice(0, runCount).map(boards => boards.slice(0, game === 'omaha_bomb' ? 2 : 1));
+          hand.boards = structuredClone(hand.runoutBoards[0]!);
+          hand.board = [...hand.boards[0]!];
+          hand.runoutPrefix = hand.boards.map(board => board.slice(0, 3));
+          room.legal.canAct = room.legal.canRaise = false;
+          return room;
+        });
+        const count = runCount * (game === 'omaha_bomb' ? 2 : 1);
+        const before = structuredClone(state.room);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        for (const width of [1600, 1440, 1200, 1024, 980, 768, 600, 390, 320]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await expect(page.locator('.community .board-cards')).toHaveCount(count);
+          await expect(page.locator('.community .card-face')).toHaveCount(count * 5);
+          await expect(page.locator('.community .run-tabs')).toHaveCount(0);
+          const layout = await page.evaluate(() => {
+            const bounds = (element: Element) => {
+              const { left, right, top, bottom } = element.getBoundingClientRect();
+              return { left, right, top, bottom };
+            };
+            return {
+              viewport: innerWidth, scroll: document.documentElement.scrollWidth,
+              boards: [...document.querySelectorAll('.community .board-cards')].map(bounds),
+              seats: [...document.querySelectorAll('.seat-panel, .seat-cards .playing-card')].map(bounds),
+              table: bounds(document.querySelector('.table-stage')!),
+              actions: bounds(document.querySelector('.action-console')!),
+            };
+          });
+          expect(layout.scroll, `${width}px document overflow`).toBeLessThanOrEqual(layout.viewport + 1);
+          for (const board of layout.boards) {
+            expect(board.left).toBeGreaterThanOrEqual(0);
+            expect(board.right).toBeLessThanOrEqual(width);
+            expect(board.top).toBeGreaterThanOrEqual(layout.table.top);
+            expect(board.bottom).toBeLessThan(layout.actions.top);
+            for (const seat of layout.seats) {
+              const overlap = Math.min(board.right, seat.right) - Math.max(board.left, seat.left) > 1 &&
+                Math.min(board.bottom, seat.bottom) - Math.max(board.top, seat.top) > 1;
+              expect(overlap, `A board overlaps a player at ${width}px: ${JSON.stringify({ board, seat })}`).toBe(false);
+            }
+          }
+          if (width === 1440 || width === 390)
+            await page.getByRole('region', { name: 'Poker table' }).screenshot({ path: testInfo.outputPath(`all-runs-${width}.png`), animations: 'disabled' });
+        }
+        expect(state.room.hand).toEqual(before.hand);
+        expect(state.room.players).toEqual(before.players);
+        expect(state.room.version).toBe(before.version);
+        expect(state.commands).toEqual([]);
+        expect(state.errors).toEqual([]);
+      });
+    }
+  }
+}
+
+test('all double-board runouts stay on the felt and history retains indexed keyboard tabs', async ({ page, baseURL }, testInfo) => {
   const state = await openFixture(page, baseURL!, base => {
     const room = handView(base, 'omaha_bomb');
     const hand = room.hand!;
@@ -659,8 +742,8 @@ test('double-board run tabs keep public prefixes and history identifies actual p
     room.legal.canRaise = false;
     return room;
   });
-  await expect(page.locator('.community .board-cards')).toHaveCount(2);
-  await expect(page.locator('.community .card-face')).toHaveCount(10);
+  await expect(page.locator('.community .board-cards')).toHaveCount(6);
+  await expect(page.locator('.community .card-face')).toHaveCount(30);
   await expect(page.locator('.hero-seat .playing-card')).toHaveCount(4);
   await expect(page.locator('.blind-badge')).toHaveCount(0);
   const results = page.getByRole('region', { name: 'Hand results', exact: true });
@@ -671,16 +754,13 @@ test('double-board run tabs keep public prefixes and history identifies actual p
   await expect(lastBoard.locator('.winning-player')).toContainText('500 chips');
   await expect(lastBoard.locator('.winning-pots')).toHaveText('Main pot + Side pot 2');
   await expect(results.locator('[data-winning-animation]')).toHaveCount(0);
-  const tabs = page.getByRole('tablist', { name: 'Board runs' });
-  await tabs.getByRole('tab', { name: 'Run 1', exact: true }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.getByRole('tab', { name: 'Run 2', exact: true })).toBeFocused();
-  await expect(tabs.getByRole('tab', { name: 'Run 2', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.community .run-tabs')).toHaveCount(0);
+  for (let run = 1; run <= 3; run++)
+    for (let board = 1; board <= 2; board++)
+      await expect(page.getByRole('group', { name: `Run ${run}, board ${board}`, exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true }).getByRole('img', { name: '2 of hearts', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true }).getByRole('img', { name: '8 of diamonds', exact: true })).toBeVisible();
-  await page.keyboard.press('End');
-  await expect(tabs.getByRole('tab', { name: 'Run 3', exact: true })).toBeFocused();
-  await expect(page.locator('.community .card-face')).toHaveCount(10);
+  await expect(page.locator('.community .card-face')).toHaveCount(30);
   const measureLayout = () => page.evaluate(() => ({
     viewport: innerWidth, scroll: document.documentElement.scrollWidth,
     documentOverflowX: getComputedStyle(document.documentElement).overflowX,
@@ -703,7 +783,7 @@ test('double-board run tabs keep public prefixes and history identifies actual p
     expect(['hidden', 'clip']).not.toContain(layout.documentOverflowX);
     expect(['hidden', 'clip']).not.toContain(layout.bodyOverflowX);
     await expect(page.locator('.game-nav .lobby-link')).toBeHidden();
-    await expect(tabs.getByRole('tab', { name: 'Run 3', exact: true })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Run 3, board 2', exact: true })).toBeVisible();
     const boards = await page.locator('.community .board-cards').all();
     const seats = await page.locator('.seat-panel').all();
     for (const board of boards) {
@@ -740,7 +820,12 @@ test('double-board run tabs keep public prefixes and history identifies actual p
   await expect(history.locator('.history-result').filter({ hasText: 'Main pot' })).toHaveCount(6);
   await expect(history.locator('.history-result').filter({ hasText: 'Side pot 2' })).toContainText('Run 3 · Board 2');
   await expect(history.getByText('Side pot 6', { exact: true })).toHaveCount(0);
-  await history.getByRole('tab', { name: 'Run 3', exact: true }).click();
+  const tabs = history.getByRole('tablist', { name: 'Board runs' });
+  await tabs.getByRole('tab', { name: 'Run 1', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'Run 2', exact: true })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(tabs.getByRole('tab', { name: 'Run 3', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(history.locator('.board-cards')).toHaveCount(2);
   expect(state.errors).toEqual([]);
 });
@@ -923,8 +1008,8 @@ test('real two-player PLO uses the 500 minimum, pot caps and unanimous up-to run
       await expect(page.getByRole('dialog')).toContainText('You are out of chips');
       await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
     }
-    await expect(page.getByRole('tablist', { name: 'Board runs' }).getByRole('tab')).toHaveCount(2);
-    await page.getByRole('tab', { name: 'Run 2', exact: true }).click();
+    await expect(page.locator('.community .run-tabs')).toHaveCount(0);
+    await expect(page.locator('.community .board-cards')).toHaveCount(2);
     await expect(page.getByRole('group', { name: 'Run 2, board 1', exact: true })).toBeVisible();
     const historyResponse = await page.request.get(`/api/rooms/${roomId}/hands`);
     expect(historyResponse.ok()).toBe(true);
