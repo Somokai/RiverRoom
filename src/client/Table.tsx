@@ -42,14 +42,16 @@ export const PokerTable = memo(function PokerTable({ room, timeOffset, onChooseE
   const revealAvailable = !revealDisabled && hand?.street === 'complete' && !!hero.hand;
   const vote = active ? hand.runoutVote : null;
   const doubleBoard = hand?.boards.length === 2;
+  const visibleRuns = hand && !vote ? Math.max(1, hand.runoutBoards.length) : 1;
+  const extraRunHeight = (visibleRuns - 1) * (doubleBoard ? 200 : 120);
   const compactPairs = Math.floor((room.settings.maxSeats - 1) / 2);
   const upperRows = Math.max(1, Math.ceil(compactPairs / 2));
   const lowerRows = Math.floor(compactPairs / 2);
   // Narrow tables reserve a clear middle band for boards, with opponent rows above and below.
-  const compactCommunity = upperRows * 130 + (doubleBoard ? 110 : 55);
-  const lowerStart = compactCommunity + (doubleBoard ? 180 : 120);
+  const compactCommunity = upperRows * 130 + (doubleBoard ? 110 : 55) + extraRunHeight / 2;
+  const lowerStart = compactCommunity + (doubleBoard ? 180 : 120) + extraRunHeight / 2;
   const compactHero = lowerRows ? lowerStart + (lowerRows - 1) * 130 + 160
-    : compactCommunity + (doubleBoard ? 180 : 140);
+    : lowerStart + (doubleBoard ? 0 : 20);
   const seats = Array.from({ length: room.settings.maxSeats }, (_, seat) => {
     const relative = (seat - (hero.seat ?? 0) + room.settings.maxSeats) % room.settings.maxSeats;
     const angle = Math.PI / 2 + relative * Math.PI * 2 / room.settings.maxSeats;
@@ -68,9 +70,9 @@ export const PokerTable = memo(function PokerTable({ room, timeOffset, onChooseE
   const streetName = hand?.street === 'complete' ? 'Hand complete' : vote ? 'Runout decision'
     : legacyIndian ? 'Legacy one-card betting' : hand ? `${hand.street} betting` : 'Waiting for the first hand';
 
-  return <><div ref={motion.surface} role="region" data-room-version={room.version} data-street={hand?.street ?? 'waiting'} data-table-motion={animations ? 'on' : 'off'} className={`table-stage ${room.settings.maxSeats >= 8 ? 'table-crowded' : ''} ${doubleBoard ? 'table-double-board' : ''} ${indian ? 'table-indian' : ''} ${room.paused ? 'table-is-paused' : ''}`}
+  return <><div ref={motion.surface} role="region" data-room-version={room.version} data-street={hand?.street ?? 'waiting'} data-table-motion={animations ? 'on' : 'off'} className={`table-stage ${room.settings.maxSeats >= 8 ? 'table-crowded' : ''} ${doubleBoard ? 'table-double-board' : ''} ${visibleRuns > 1 ? 'table-multi-run' : ''} ${indian ? 'table-indian' : ''} ${room.paused ? 'table-is-paused' : ''}`}
     aria-description={`${hand ? handGameLabel(hand) : rulesGameLabel(rules)}. ${streetName}.${room.paused ? ' Table paused.' : ''}`}
-    style={{ '--compact-table-height': `${compactHero + 95}px`, '--compact-community-y': `${compactCommunity}px` } as CSSProperties} aria-label="Poker table">
+    style={{ '--compact-table-height': `${compactHero + 95}px`, '--compact-community-y': `${compactCommunity}px`, '--runout-extra-height': `${extraRunHeight}px` } as CSSProperties} aria-label="Poker table">
     <div className="table-shadow" /><div className="table-rail"><div className="table-felt" /></div>
     <div className="community">
       {hand ? <><div className="pot-display" data-motion-pot role="group"
@@ -87,7 +89,7 @@ export const PokerTable = memo(function PokerTable({ room, timeOffset, onChooseE
           aria-description="Hypothetical community cards only. The hand result is unchanged.">
           <span className="table-rabbit-label">Rabbit chase - hypothetical cards</span>
           <CommunityBoards hand={{ id: `${hand.id}-rabbit`, boards: hand.rabbitBoards, runoutBoards: [] }} />
-        </section> : !legacyIndian && <CommunityBoards hand={hand} motion onRunChange={motion.cancel} />}
+        </section> : !legacyIndian && <CommunityBoards hand={hand} motion allRuns />}
         {hand.street === 'complete' && <div className="hand-outcome" role="img"
           aria-label={winnerLabel} title={winnerLabel}><Crown size={14} aria-hidden="true" /><span>{winnerNames ? `${winnerNames} won` : 'Hand complete'}</span></div>}
       </> : <div className="waiting-table" role="img" aria-label="Waiting for the first hand"><Spade size={35} strokeWidth={1} aria-hidden="true" /></div>}

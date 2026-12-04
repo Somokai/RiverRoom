@@ -90,6 +90,11 @@ button:disabled, .profile-emoji-button[aria-disabled="true"] { opacity: .6; }
 .bankroll-details > span { gap: 12px; }
 .table-footer > div { flex-wrap: wrap; }
 .motion-preference select { max-width: none; }
+.felt-run { display: grid; justify-items: center; gap: 8px; }
+.felt-run + .felt-run { border-top: 1px solid #b7c59a60; padding-top: 10px; }
+.felt-run-label { color: #efdbac; font-size: var(--text-caption); font-weight: 600; }
+.table-stage.table-multi-run { height: calc(700px + var(--runout-extra-height)); max-height: none; }
+.table-multi-run .community { max-width: 62%; }
 .turn-alert-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; }
 .turn-alert-controls > span { color: var(--muted); font-size: var(--text-caption); }
 .action-console.your-turn { border-color: var(--gold); box-shadow: 0 0 0 3px #e4c17d40; }
@@ -145,6 +150,7 @@ button:disabled, .profile-emoji-button[aria-disabled="true"] { opacity: .6; }
   .table-stage.table-double-board.table-crowded { min-height: 720px; }
 }
 @media (max-width: 600px) {
+  .table-stage.table-multi-run { height: var(--compact-table-height); }
   .session-results-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .session-results-table, .session-results-table tbody { display: block; }
   .session-results-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; padding: 16px 0; border-bottom: 1px solid var(--line); }

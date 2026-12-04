@@ -139,7 +139,7 @@ function AnimationLayer({ batch, surface, complete, collected }: {
     }
     for (const [index, motion] of batch.plan.cards.entries()) {
       const target = cards.get(motion.key);
-      // Only the selected board run is mounted; never animate an unseen run.
+      // Only animate cards with a mounted, already-redacted destination.
       if (!target || target.classList.contains('card-placeholder')) continue;
       touched.add(target);
       target.dataset.cardAnimation = motion.kind;
