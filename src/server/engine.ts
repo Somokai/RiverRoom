@@ -119,6 +119,7 @@ function validateHandRules(rules: HandRules, frozen = false) {
       (rules.postflopCap !== undefined && !integer(rules.postflopCap, 0)) ||
       !integer(rules.bombAnte) || !integer(rules.indianAnte) || !integer(rules.omahaAnte, frozen ? 0 : 1) ||
       !integer(rules.sevenDeuceBounty, 0) ||
+      (rules.bountySettlement !== undefined && rules.bountySettlement !== 'chips' && (!frozen || rules.bountySettlement !== 'obligation')) ||
       !integer(rules.maxRunouts, 1, 3))
     throw new GameError('Choose valid hand attributes, antes, bounty, a post-flop cap from 0 to 10,000,000, and one to three runouts.');
 }
@@ -209,18 +210,33 @@ function settleBounty(room: Room, hand: Hand, fx: Effects, ctx: Context) {
   const payerIds = hand.players.filter(player => player.id !== winnerId).map(player => player.id);
   const totalAmount = amount * payerIds.length;
   const winner = findPlayer(room, winnerId);
-  if (!Number.isSafeInteger(winner.bountyNet + totalAmount)) throw new Error('Bounty balance exceeds the safe integer limit.');
-  winner.bountyNet += totalAmount;
+  const automatic = hand.rules.bountySettlement === 'chips';
+  const payments: Record<string, number> = {};
+  let totalPaid = 0;
   for (const payerId of payerIds) {
     const payer = findPlayer(room, payerId);
-    if (!Number.isSafeInteger(payer.bountyNet - amount)) throw new Error('Bounty balance exceeds the safe integer limit.');
-    payer.bountyNet -= amount;
-    transfer(fx, 'bounty', `bounty:${payerId}`, `bounty:${winnerId}`, amount, payerId, hand.id,
-      `${payer.name} owes ${winner.name} a 7-2 offsuit bounty (separate settlement)`, amount * room.settings.chipValueCents);
+    const paid = automatic ? Math.min(amount, payer.stack) : 0;
+    if (automatic) payments[payerId] = paid;
+    if (paid > 0) {
+      payer.stack -= paid;
+      winner.stack += paid;
+      totalPaid += paid;
+      transfer(fx, 'bounty_payment', playerAccount(payerId), playerAccount(winnerId), paid, payerId, hand.id,
+        `${payer.name} paid ${winner.name} a 7-2 offsuit bounty in table chips`);
+    }
+    const unpaid = amount - paid;
+    if (unpaid > 0) {
+      if (!Number.isSafeInteger(payer.bountyNet - unpaid) || !Number.isSafeInteger(winner.bountyNet + unpaid))
+        throw new Error('Bounty balance exceeds the safe integer limit.');
+      payer.bountyNet -= unpaid;
+      winner.bountyNet += unpaid;
+      transfer(fx, 'bounty', `bounty:${payerId}`, `bounty:${winnerId}`, unpaid, payerId, hand.id,
+        `${payer.name} owes ${winner.name} an unpaid 7-2 bounty ${automatic ? 'remainder (insufficient stack)' : '(legacy frozen rules)'}`, unpaid * room.settings.chipValueCents);
+    }
   }
-  hand.bounty = { winnerId, payerIds, amount, totalAmount };
+  hand.bounty = { winnerId, payerIds, amount, totalAmount, ...(automatic ? { payments, totalPaid } : {}) };
   hand.revealed[winnerId] = [...cards];
-  event(fx, ctx, 'bounty', `${winner.name} revealed ${cards.join(' ')} to claim the 7-2 offsuit bounty: ${amount} from each of ${payerIds.length} dealt-in opponents. These are separate settlement balances, not in-play chips.`, winnerId);
+  event(fx, ctx, 'bounty', `${winner.name} revealed ${cards.join(' ')} to claim the 7-2 offsuit bounty: ${amount} from each of ${payerIds.length} dealt-in opponents. ${automatic ? `${totalPaid} table chips paid automatically; ${totalAmount - totalPaid} remains owed separately.` : 'Legacy hand: separate settlement balances, not in-play chips.'}`, winnerId);
 }
 
 function settle(room: Room, fx: Effects, ctx: Context) {
@@ -473,7 +489,7 @@ function deal(room: Room, fx: Effects, ctx: Context) {
     event(fx, ctx, 'blinds', `Blinds are now ${room.settings.smallBlind}/${room.settings.bigBlind}; ante ${room.settings.ante}.`);
   }
   const button = nextSeat(eligible, room.dealerSeat ?? -1);
-  const rules = { ...room.nextHandRules };
+  const rules: HandRules = { ...room.nextHandRules, bountySettlement: 'chips' };
   validateHandRules(rules);
   const hasBlinds = !isBombPot(rules);
   const sb = hasBlinds ? eligible.length === 2 ? button : nextSeat(eligible, button) : null;
@@ -774,6 +790,17 @@ export function assertRoom(room: Room) {
         !hand.players.some(player => player.id === hand.bounty!.winnerId) ||
         hand.players.some(player => player.id !== hand.bounty!.winnerId && !hand.bounty!.payerIds.includes(player.id))))
       throw new Error('Invalid seven-deuce bounty award.');
+    if (hand.bounty) {
+      const { payments, totalPaid, payerIds, amount } = hand.bounty;
+      if (hand.rules.bountySettlement === 'chips') {
+        if (!payments || Object.keys(payments).length !== payerIds.length ||
+            payerIds.some(id => !integer(payments[id]!, 0, amount)) ||
+            Object.keys(payments).some(id => !payerIds.includes(id)) ||
+            !integer(totalPaid!, 0, hand.bounty.totalAmount) ||
+            Object.values(payments).reduce((sum, paid) => sum + paid, 0) !== totalPaid)
+          throw new Error('Invalid automatic bounty payment breakdown.');
+      } else if (payments !== undefined || totalPaid !== undefined) throw new Error('Legacy bounty cannot contain automatic payments.');
+    }
   }
 }
 
@@ -815,7 +842,7 @@ export function transition(original: Room, actorId: string, command: Command, ct
     case 'next_hand':
       requireHost(room, actorId);
       validateHandRules(command.rules);
-      room.nextHandRules = { ...command.rules, postflopCap: command.rules.postflopCap ?? 0 };
+      room.nextHandRules = { ...command.rules, bountySettlement: 'chips', postflopCap: command.rules.postflopCap ?? 0 };
       event(fx, ctx, 'next_hand', `Next-hand rules selected: ${rulesGameLabel(command.rules)}; bomb ante ${command.rules.bombAnte}, Indian round ante ${command.rules.indianAnte}, Omaha round ante ${command.rules.omahaAnte}, post-flop cap ${command.rules.postflopCap ?? 0} per player (0 is uncapped), Hold'em 7-2 offsuit bounty ${command.rules.sevenDeuceBounty}, up to ${command.rules.maxRunouts} runout${command.rules.maxRunouts === 1 ? '' : 's'}. Current-hand rules are unchanged.`, actorId);
       break;
     case 'runouts': voteRunouts(room, actorId, command, fx, ctx); break;

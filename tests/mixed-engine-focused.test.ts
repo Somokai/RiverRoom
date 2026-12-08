@@ -508,24 +508,24 @@ describe('focused all-in runout lifecycle', () => {
 });
 
 describe('focused separate seven-deuce settlement accounts', () => {
-  test('an uncontested winner exposes 7-2 for a bounty larger than the loser stack without moving in-play chips', () => {
+  test('a large bounty pays only available chips and preserves its unpaid remainder', () => {
     let room = deal(table([1000, 1000], { sevenDeuceBounty: 1500 }, { chipValueCents: 5 }), rig(['7c 2d', 'As Kh']));
     room = act(room, 'call');
     const result = step(room, 'p1', { type: 'act', action: 'fold' });
     room = result.room;
-    expect(room.players.map(player => player.stack)).toEqual([1020, 980]);
-    expect(room.players.map(player => player.bountyNet)).toEqual([1500, -1500]);
-    expect(room.hand!.bounty).toEqual({ winnerId: 'p0', payerIds: ['p1'], amount: 1500, totalAmount: 1500 });
+    expect(room.players.map(player => player.stack)).toEqual([2000, 0]);
+    expect(room.players.map(player => player.bountyNet)).toEqual([520, -520]);
+    expect(room.hand!.bounty).toEqual({ winnerId: 'p0', payerIds: ['p1'], amount: 1500, totalAmount: 1500, payments: { p1: 980 }, totalPaid: 980 });
     expect(room.hand!.revealed.p0).toEqual(['7c', '2d']);
     expect(result.events.some(event => event.kind === 'bounty' && event.message.includes('revealed'))).toBe(true);
     expect(result.transfers.filter(transfer => transfer.kind === 'bounty')).toEqual([expect.objectContaining({
-      from: 'bounty:p1', to: 'bounty:p0', playerId: 'p1', chips: 1500, cashCents: 7500, handId: room.hand!.id,
+      from: 'bounty:p1', to: 'bounty:p0', playerId: 'p1', chips: 520, cashCents: 2600, handId: room.hand!.id,
     })]);
-    expect(roomView(room, 'p0', new Set()).players.map(player => [player.chipNet, player.net])).toEqual([[20, 1520], [-20, -1520]]);
+    expect(roomView(room, 'p0', new Set()).players.map(player => [player.chipNet, player.net])).toEqual([[1000, 1520], [-1000, -1520]]);
     room = apply(room, 'p1', { type: 'cash_out' });
-    expect(room.players[1]).toMatchObject({ stack: 0, cashOuts: 980, buyIns: 1000, bountyNet: -1500 });
+    expect(room.players[1]).toMatchObject({ stack: 0, cashOuts: 0, buyIns: 1000, bountyNet: -520 });
     room = apply(room, 'p0', { type: 'close' });
-    expect(room.hand!.bountyAfter).toEqual({ p0: 1500, p1: -1500 });
+    expect(room.hand!.bountyAfter).toEqual({ p0: 520, p1: -520 });
     expect(room.players.reduce((sum, player) => sum + player.bountyNet, 0)).toBe(0);
   });
 
@@ -538,9 +538,9 @@ describe('focused separate seven-deuce settlement accounts', () => {
     room = act(room, 'call');
     room = act(room, 'call');
     expect(room.hand!.bounty).toMatchObject({ winnerId: 'p0', payerIds: ['p1', 'p2', 'p3'], totalAmount: 300 });
-    expect(room.players.map(player => player.stack)).toEqual([130, 0, 50, 100, 0]);
-    expect(room.players.map(player => player.bountyNet)).toEqual([300, -100, -100, -100, 0]);
-    expect(room.hand!.bountyAfter).toEqual({ p0: 300, p1: -100, p2: -100, p3: -100, watch: 0 });
+    expect(room.players.map(player => player.stack)).toEqual([280, 0, 0, 0, 0]);
+    expect(room.players.map(player => player.bountyNet)).toEqual([150, -100, -50, 0, 0]);
+    expect(room.hand!.bountyAfter).toEqual({ p0: 150, p1: -100, p2: -50, p3: 0, watch: 0 });
   });
 
   test('a seven-deuce main-pot winner receives no bounty when a different player wins a side pot', () => {

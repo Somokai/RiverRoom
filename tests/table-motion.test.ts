@@ -644,10 +644,11 @@ describe('non-pot changes and public visibility', () => {
     expect(view(flop).players.every(player => player.cards.length === 2)).toBe(true);
   });
 
-  test('zero-sum bounty balances are not pot chips, even when a bounty publicly reveals the winner', () => {
+  test('automatic bounty chip payments never masquerade as pot payouts or replay on balance-only updates', () => {
     const before = start(table([1000, 1000], { sevenDeuceBounty: 500 }), rig('7c As 2d Ad'.split(' ')));
     const after = act(before, 'fold');
-    expect(after.players.map(player => player.bountyNet)).toEqual([-500, 500]);
+    expect(after.players.map(player => player.bountyNet)).toEqual([0, 0]);
+    expect(after.players.map(player => player.stack)).toEqual([490, 1510]);
     const plan = motion(before, after);
     expect(plan.chips).toMatchObject([
       { kind: 'refund', playerId: 'p1', amount: 10, delay: 0 },

@@ -133,7 +133,7 @@ export function App() {
           <section className="feature-grid">
             <article><span className="feature-icon"><Users size={21} /></span><div><h3>A real seat at the table</h3><p>Live multiplayer, private cards, side pots, and a rotating button. Practice bots are welcome, too.</p></div></article>
             <article><span className="feature-icon"><ReceiptText size={21} /></span><div><h3>Every chip accounted for</h3><p>Buy-ins, rebuys, add-ons, and cash-outs. A complete session ledger, not a napkin full of numbers.</p></div></article>
-            <article><span className="feature-icon"><ShieldCheck size={21} /></span><div><h3>Your night, your rules</h3><p>Queue the next game, offer all-in runout consent, or track a separate 7/2 bounty. Hold'em, run once, and bounties off by default.</p></div></article>
+            <article><span className="feature-icon"><ShieldCheck size={21} /></span><div><h3>Your night, your rules</h3><p>Queue the next game, offer all-in runout consent, or enable automatic 7/2 chip bounties. Hold'em, run once, and bounties off by default.</p></div></article>
           </section>
           {user && <section className="sessions-section"><div className="section-heading"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Your sessions</h2></div><span className="muted">{rooms.length} {rooms.length === 1 ? 'session' : 'sessions'}</span></div>
             {rooms.length ? <div className="session-grid">{rooms.map(item => <button key={item.id} className="session-card" disabled={busy} onClick={() => void run(async () => setRoom((await getRoom(item.id)).room))}>
@@ -142,7 +142,7 @@ export function App() {
               <div className="session-bottom"><span><small>YOUR STACK</small><strong>{chips(item.stack)}</strong></span><span className={item.net >= 0 ? 'positive' : 'negative'}><span><small>TOTAL P/L</small>{signedChips(item.net)}</span><ArrowRight size={17} /></span></div>
               <div className="session-breakdown"><span>Chip P/L <b className={item.chipNet >= 0 ? 'positive' : 'negative'}>{signedChips(item.chipNet)}</b></span>
                 <span>{bountyLabel(item.bountyNet)} <b className={item.bountyNet < 0 ? 'negative' : 'muted'}>{chips(Math.abs(item.bountyNet))} chips equivalent</b></span>
-                <small>Total includes off-table bounties, not payments or cash-outs.</small></div>
+                <small>Chip P/L includes automatic bounty chip payments. Total also includes unpaid remainders and legacy bounty obligations.</small></div>
             </button>)}</div> : <div className="empty-state"><ReceiptText size={28} /><p>Your tables and session results will live here.</p><button className="text-button" onClick={() => setModal('create')}>Deal something new <ArrowRight size={16} /></button></div>}
           </section>}
         </main>

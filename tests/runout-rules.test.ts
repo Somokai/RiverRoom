@@ -645,7 +645,7 @@ describe('indexed side pots, board-first splits, odd chips, and bounty eligibili
       entry.from, entry.to, entry.chips, entry.cashCents,
     ])).toEqual(sweep ? [['bounty:p1', 'bounty:p0', 33, 132]] : []);
     expect(table.room.hand!.bounty).toEqual(sweep
-      ? { winnerId: 'p0', payerIds: ['p1'], amount: 33, totalAmount: 33 } : null);
+      ? { winnerId: 'p0', payerIds: ['p1'], amount: 33, totalAmount: 33, payments: { p1: 0 }, totalPaid: 0 } : null);
     physicalCards(table.room); accounting(table);
   });
 
@@ -662,7 +662,8 @@ describe('indexed side pots, board-first splits, odd chips, and bounty eligibili
     expect(table.room.players.map(player => player.stack)).toEqual([600, 0, 0]);
     expect(table.room.players.map(player => player.buyIns)).toEqual([300, 200, 100]);
     expect(table.room.players.map(player => player.bountyNet)).toEqual([82, -41, -41]);
-    expect(table.room.hand!.bounty).toEqual({ winnerId: 'p0', payerIds: ['p1', 'p2'], amount: 41, totalAmount: 82 });
+    expect(table.room.hand!.bounty).toEqual({ winnerId: 'p0', payerIds: ['p1', 'p2'], amount: 41, totalAmount: 82,
+      payments: { p1: 0, p2: 0 }, totalPaid: 0 });
     expect(table.transfers.filter(entry => entry.kind === 'bounty').map(entry => [
       entry.playerId, entry.from, entry.to, entry.chips, entry.cashCents,
     ])).toEqual([['p1', 'bounty:p1', 'bounty:p0', 41, 82], ['p2', 'bounty:p2', 'bounty:p0', 41, 82]]);

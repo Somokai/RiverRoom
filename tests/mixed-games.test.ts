@@ -678,7 +678,7 @@ describe('frozen next-hand choices and minimum buy-in', () => {
     const next: HandRules = { game: 'omaha_bomb', bombAnte: 7, indianAnte: 11, omahaAnte: 13, sevenDeuceBounty: 17, maxRunouts: 3, postflopCap: 0 };
     expect(table.send('p0', { type: 'next_hand', rules: next }).transfers).toEqual([]);
     expect(table.room.hand).toEqual(hand);
-    expect(table.room.nextHandRules).toEqual(next);
+    expect(table.room.nextHandRules).toEqual({ ...next, bountySettlement: 'chips' });
     expect(table.room.players.map(item => [item.stack, item.buyIns, item.cashOuts, item.bountyNet])).toEqual(accounts);
     next.bombAnte = 999;
     expect(table.room.nextHandRules.bombAnte).toBe(7);
@@ -768,35 +768,35 @@ describe('frozen next-hand choices and minimum buy-in', () => {
   });
 });
 
-describe('7/2 offsuit: a separate uncapped, zero-sum bounty ledger', () => {
-  test('an uncontested winner deliberately reveals 72 and accrues debt without changing chip bankrolls', () => {
+describe('7/2 offsuit: automatic chips and separate unpaid obligations', () => {
+  test('an uncontested winner reveals 72 and receives table chips without double-counting net', () => {
     const table = new Table([1000, 1000], { chipValueCents: 3 });
     table.rules('holdem', { sevenDeuceBounty: 75 }); table.deal(rig(cards('As 7c Kd 2d')));
     table.act('raise', 60);
     const effects = table.act('fold');
-    expect(table.room.players.map(item => item.stack)).toEqual([1020, 980]);
+    expect(table.room.players.map(item => item.stack)).toEqual([1095, 905]);
     expect(table.room.players.map(item => item.buyIns)).toEqual([1000, 1000]);
     expect(table.room.players.map(item => item.cashOuts)).toEqual([0, 0]);
-    expect(table.room.players.map(item => item.bountyNet)).toEqual([75, -75]);
+    expect(table.room.players.map(item => item.bountyNet)).toEqual([0, 0]);
     expect(table.room.hand).toMatchObject({
       showdown: false, awardedPot: 40, revealed: { p0: ['7c', '2d'] },
       bounty: { winnerId: 'p0', payerIds: ['p1'], amount: 75, totalAmount: 75 },
-      balanceAfter: { p0: 1020, p1: 980 }, bountyAfter: { p0: 75, p1: -75 },
+      balanceAfter: { p0: 1095, p1: 905 }, bountyAfter: { p0: 0, p1: 0 },
     });
-    expect(effects.transfers.filter(item => item.kind === 'bounty')).toMatchObject([{
-      kind: 'bounty', from: 'bounty:p1', to: 'bounty:p0', playerId: 'p1',
-      chips: 75, cashCents: 225, handId: table.room.hand!.id,
+    expect(effects.transfers.filter(item => item.kind === 'bounty_payment')).toMatchObject([{
+      kind: 'bounty_payment', from: 'player:p1', to: 'player:p0', playerId: 'p1',
+      chips: 75, cashCents: 0, handId: table.room.hand!.id,
     }]);
     const view = roomView(table.room, 'p1', new Set(), table.now);
-    expect(view.players.find(item => item.id === 'p0')).toMatchObject({ cards: ['7c', '2d'], chipNet: 20, net: 95 });
-    expect(view.players.find(item => item.id === 'p1')).toMatchObject({ chipNet: -20, net: -95 });
+    expect(view.players.find(item => item.id === 'p0')).toMatchObject({ cards: ['7c', '2d'], chipNet: 95, net: 95 });
+    expect(view.players.find(item => item.id === 'p1')).toMatchObject({ chipNet: -95, net: -95 });
     const count = table.transfers.filter(item => item.kind === 'bounty').length;
     table.send('p0', { type: 'chat', message: 'A completed hand cannot pay a bounty twice.' });
     expect(table.transfers.filter(item => item.kind === 'bounty')).toHaveLength(count);
     ledgerBalances(table);
   });
 
-  test('folded and busted dealt players pay in full; sitting-out observers and mid-hand arrivals never pay', () => {
+  test('folded players pay available chips and busted players owe the deficit; observers never pay', () => {
     const table = new Table([100, 100, 30, 50], { chipValueCents: 2 });
     table.send('p3', { type: 'sit_out', value: true });
     table.rules('holdem', { sevenDeuceBounty: 1000 });
@@ -809,13 +809,14 @@ describe('7/2 offsuit: a separate uncapped, zero-sum bounty ledger', () => {
     expect(table.room.hand!.street).toBe('complete');
     expect(table.room.hand!.bounty).toEqual({
       winnerId: 'p0', payerIds: ['p1', 'p2'], amount: 1000, totalAmount: 2000,
+      payments: { p1: 90, p2: 0 }, totalPaid: 90,
     });
-    expect(table.room.players.map(item => item.stack)).toEqual([140, 90, 0, 50, 0]);
+    expect(table.room.players.map(item => item.stack)).toEqual([230, 0, 0, 50, 0]);
     expect(table.room.players.map(item => item.buyIns)).toEqual([100, 100, 30, 50, 0]);
     expect(table.room.players.map(item => item.cashOuts)).toEqual([0, 0, 0, 0, 0]);
-    expect(table.room.players.map(item => item.bountyNet)).toEqual([2000, -1000, -1000, 0, 0]);
+    expect(table.room.players.map(item => item.bountyNet)).toEqual([1910, -910, -1000, 0, 0]);
     expect(table.transfers.filter(item => item.kind === 'bounty').map(item => [item.playerId, item.chips, item.cashCents]))
-      .toEqual([['p1', 1000, 2000], ['p2', 1000, 2000]]);
+      .toEqual([['p1', 910, 1820], ['p2', 1000, 2000]]);
     ledgerBalances(table);
   });
 
@@ -907,7 +908,7 @@ describe('legacy state and history remain ordinary single-run Holdem', () => {
     expect(normalized.schemaVersion).toBe(ROOM_SCHEMA_VERSION);
     expect(normalized.settings.minBuyIn).toBe(4000);
     expect(normalized.nextHandRules).toEqual(defaultHandRules(normalized.settings));
-    expect(normalized.hand!.rules).toEqual(defaultHandRules(normalized.settings));
+    expect(normalized.hand!.rules).toEqual({ ...defaultHandRules(normalized.settings), bountySettlement: 'obligation' });
     expect(normalized.hand).toMatchObject({ runoutCount: 1, runoutVote: null, runoutPrefix: null, bounty: null });
     expect(normalized.hand!.boards).toEqual([before.hand!.board]);
     expect(normalized.hand!.board).toEqual(before.hand!.board);
@@ -931,7 +932,7 @@ describe('legacy state and history remain ordinary single-run Holdem', () => {
     const copy = structuredClone(legacy);
     const history = normalizeHistory(legacy);
     expect(history).toMatchObject({
-      ...copy, rules: defaultHandRules(), boards: [copy.board], runoutBoards: [[copy.board]],
+      ...copy, rules: { ...defaultHandRules(), bountySettlement: 'obligation' }, boards: [copy.board], runoutBoards: [[copy.board]],
       runoutCount: 1, bounty: null, bountyAfter: { a: 0, b: 0 }, showdown: true,
     });
     expect(history.results).toEqual([{ ...copy.results[0], potIndex: 0, boardIndex: 0, runoutIndex: 0 }]);
