@@ -380,7 +380,7 @@ export function Game({ initialRoom, user, onHome, onSessionExpired }: {
             <span>Chip P/L <b className={hero.chipNet >= 0 ? 'positive' : 'negative'}>{signedChips(hero.chipNet)}</b></span>
             <span>{bountyLabel(hero.bountyNet)} <b className={hero.bountyNet >= 0 ? 'positive' : 'negative'}>{chips(Math.abs(hero.bountyNet))} eq.</b></span></div>
           <p className="balance-note">*Chip P/L plus off-table bounty balance ({money(Math.abs(hero.bountyNet) * room.settings.chipValueCents, room.settings.currency)} {hero.bountyNet < 0 ? 'owed' : 'receivable'}).
-            {' '}Bounties are not table chips, cash-outs, or paid debts.</p>
+            {' '}Automatic bounty chip payments are already in Chip P/L. The separate balance is only unpaid remainders or legacy obligations.</p>
           <div className="bankroll-actions"><button className="button button-small button-outline" disabled={disable || hero.seat === null || !!ownRequest || affordableFunding <= 0 || (hero.stack === 0 && hero.buyIns > 0 && !room.settings.allowRebuys)} onClick={openFunding}><Plus size={15} /> Add / rebuy</button>
             <button className="button button-small button-outline" disabled={disable || activeHand || hero.seat === null} onClick={() => setModal('cashout')}><LogOut size={14} /> Cash out</button></div></section>
         {isHost && pending.length > 0 && <section className="approvals"><div className="section-heading"><h3>Chip requests</h3><span className="count-badge">{pending.length}</span></div>
@@ -557,7 +557,7 @@ function NextHandPanel({ room, disabled, error, save }: {
   room: RoomView; disabled: boolean; error: string; save: (rules: HandRules) => Promise<boolean>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState<HandRules>({ ...room.nextHandRules });
+  const [draft, setDraft] = useState<HandRules>({ ...room.nextHandRules, bountySettlement: 'chips' });
   const [failed, setFailed] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const firstAttribute = useRef<HTMLInputElement>(null);
@@ -581,7 +581,7 @@ function NextHandPanel({ room, disabled, error, save }: {
     <header><div><span className="eyebrow">YOUR NIGHT, YOUR MIX</span><h2 id="next-hand-title">Next hand</h2></div>
       {canEdit && <button type="button" ref={toggle} className="button button-small button-outline"
         aria-expanded={expanded} aria-controls="next-hand-editor" disabled={disabled} onClick={() => {
-          if (!expanded) { setDraft({ ...room.nextHandRules }); setFailed(false); }
+          if (!expanded) { setDraft({ ...room.nextHandRules, bountySettlement: 'chips' }); setFailed(false); }
           setExpanded(!expanded);
         }}>{expanded ? 'Cancel changes' : 'Choose next hand'}<ChevronDown size={15} className={expanded ? 'chevron-open' : ''} /></button>}</header>
     <div className="hand-rules-summary">
@@ -592,11 +592,14 @@ function NextHandPanel({ room, disabled, error, save }: {
         <strong>{rulesGameLabel(room.nextHandRules)}</strong><span>{ruleSummary(room.nextHandRules)}</span></div>
     </div>
     <p className="next-hand-explainer">Changes affect future deals only, never the hand already in play. The queued selection stays until the host changes it.</p>
+    {active && room.hand!.rules.bountySettlement === 'obligation' && supportsSevenDeuce(room.hand!.rules) && room.hand!.rules.sevenDeuceBounty > 0 &&
+      <p className="form-note">Legacy active hand: the frozen 7/2 rule records unpaid off-table obligations only; no stack chips will be collected for this hand.
+        {' '}New hands use automatic chip payments. Existing obligations are never charged retroactively.</p>}
     {editing && <form id="next-hand-editor" aria-label="Next-hand rules" onSubmit={event => {
       event.preventDefault();
       if (!valid || disabled) return;
       setFailed(false);
-      void save({ ...draft, ...handModifiers(draft), game: handGameVariant(draft) })
+      void save({ ...draft, ...handModifiers(draft), game: handGameVariant(draft), bountySettlement: 'chips' })
         .then(ok => { if (ok) setExpanded(false); else setFailed(true); });
     }}>
       {failed && <div className="error-banner" role="alert">{error || 'The next-hand selection was not saved. Please try again.'}</div>}
@@ -625,7 +628,7 @@ function NextHandPanel({ room, disabled, error, save }: {
           onChange={postflopCap => setDraft({ ...draft, postflopCap })}
           hint="0 means no cap. One limit across flop, turn, and river; excludes antes, blinds, and preflop bets. Unused stack chips are never committed." />
         {supportsSevenDeuce(draft) && <Numeric label="7/2 offsuit bounty (chips per opponent)" value={draft.sevenDeuceBounty}
-          onChange={sevenDeuceBounty => setDraft({ ...draft, sevenDeuceBounty })} hint="0 disables. Separate off-table settlement, never taken from a stack." />}
+          onChange={sevenDeuceBounty => setDraft({ ...draft, sevenDeuceBounty })} hint="0 disables. Paid automatically from post-pot stacks; any shortage remains owed separately off-table." />}
         <label className="field"><span>All-in runout consent</span><select value={draft.maxRunouts}
           onChange={event => setDraft({ ...draft, maxRunouts: Number(event.target.value) as RunoutCount })}>
           <option value={1}>Run once — no vote</option><option value={2}>Allow up to twice</option><option value={3}>Allow up to three times</option>
@@ -639,8 +642,11 @@ function NextHandPanel({ room, disabled, error, save }: {
       {isOmaha(rules) ? <p>Four hole cards. Use <b>exactly two hole cards and three cards from one board</b>.
         {' '}The 7/2 bounty is Hold'em-only.</p>
         : <p>Texas Hold'em: two hole cards. Best five-card poker hand wins, using any combination of hole and board cards.
-        {supportsSevenDeuce(rules) && (rules.sevenDeuceBounty > 0 ? <> A sole winner of the entire hand with 7/2 offsuit is owed {chips(rules.sevenDeuceBounty)} chips equivalent by <b>each other dealt-in player</b>.
-          {' '}Split or partial wins do not qualify. The winning 7/2 is shown even when everyone folds. The bonus is off-table; no stacks change and no payment is collected.</>
+        {supportsSevenDeuce(rules) && (rules.sevenDeuceBounty > 0 ? <> A sole winner of all positive pot awards with 7/2 offsuit earns {chips(rules.sevenDeuceBounty)} chips from <b>each other dealt-in player</b>, including folded or busted players.
+          {' '}Split or partial wins do not qualify. The winning 7/2 is shown even when everyone folds.
+          {rules.bountySettlement === 'obligation'
+            ? ' Legacy obligation mode: the bonus is owed off-table; no stacks change and no payment is collected.'
+            : ' After pot payouts, each payer automatically pays up to their remaining stack. Any shortage, including the full amount for a zero stack, remains owed separately off-table. The pot, buy-ins, and recorded cash-outs do not change.'}</>
           : ' The 7/2 offsuit bounty is off.')}</p>}
       <p>{isPotLimit(rules) ? 'Pot-limit betting: raises and all-ins must fit the pot limit.' : 'No-limit betting, subject to your remaining stack and any post-flop cap.'}</p>
       {!!rules.postflopCap && <p>Each player may wager at most <b>{chips(rules.postflopCap)} chips total across the flop, turn, and river</b>.

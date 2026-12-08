@@ -269,14 +269,28 @@ win.
 The bounty can combine with double-board and bomb-pot Hold'em, but not Indian
 visibility or PLO; winning only one board is not a scoop and does not qualify.
 
-These are **separate settlement obligations**, not bets or automatic payments.
-The winner's bounty balance increases and the other participants' balances
-decrease. In-play stacks, buy-ins, cash-outs, and the pot are unchanged; an all-in
-loser can therefore still owe the full bounty without a negative chip stack.
-The ledger records each payer-to-winner obligation and its currency equivalent.
-Chip P/L and bounty P/L are shown separately, and total session P/L includes both.
-Bounty obligations remain recorded after cash-out or session closure; settle
-them outside the app. Bot-related amounts remain virtual.
+New hands use **automatic table-chip settlement** (`bountySettlement: 'chips'`).
+After all pot payouts, each payer transfers the lesser of the bounty amount and
+their remaining stack to the winner. Folded and busted dealt-in players still
+qualify as payers: a zero-stack player pays nothing and owes the full amount.
+Any shortage remains a separate unpaid off-table obligation; stacks never go
+negative. The bounty is separate from the pot and does not change recorded
+buy-ins or cash-outs. It does not process external money transfers.
+
+The ledger distinguishes stack-to-stack `bounty_payment` transfers (zero recorded
+cash value) from unpaid `bounty` obligations and their currency equivalents.
+Automatic chip payments are already included in Chip P/L; only unpaid remainders
+and legacy obligations affect the separate bounty balance. Total session P/L
+includes both without counting paid chips twice. Unpaid balances remain recorded
+after cash-out or session closure; settle them outside the app. They are not
+automatically collected from later winnings or funding. Bot-related amounts remain virtual.
+
+Frozen older hands finish in legacy `bountySettlement: 'obligation'` mode:
+their full bounty is recorded as unpaid, with no stack collection. Historical
+awards without `payments`/`totalPaid` remain legacy unpaid obligations, not assumed
+payments. Snapshot/history compatibility migration preserves these meanings
+without rewriting append-only history or audit records. No existing balances are
+charged retroactively, and legacy mode is not a new-hand selection.
 
 ### Included
 
@@ -396,8 +410,9 @@ them outside the app. Bot-related amounts remain virtual.
   During play, cash-outs show only chips already removed; net results include
   current stacks and chips committed to an unfinished hand. Final results use
   the recorded cash-outs when the session closes. Bot rows are marked virtual.
-  Bounty obligations are shown separately, never added to chip cash-outs or net
-  results. Expand **Detailed transfers, exports & verification** for the full
+  Automatic bounty chip payments are included in chip net results. Unpaid
+  remainders and legacy bounty obligations are shown separately, never added to
+  chip cash-outs or chip net results. Expand **Detailed transfers, exports & verification** for the full
   immutable transfer ledger, older entries, integrity checks, and CSV/JSON
   downloads. Hand history and the full action journal remain available.
 - Responsive desktop/mobile table, reduced-motion support, native accessible
@@ -491,13 +506,16 @@ Every movement is a balanced transfer:
 | Blind / ante / bet | Player stack | Hand pot |
 | Refund / payout | Hand pot | Player stack |
 | Cash-out | Player stack | House bank |
+| Automatic 7-2 bounty payment | Payer's post-pot stack | Winner's stack |
 | 7-2 bounty obligation | Payer's separate bounty account | Winner's separate bounty account |
 
 The server checks chip conservation and reconciles the transition's transfers
 against its before/after balances. Integer chips and integer cents avoid
 floating-point accounting. Cash amounts are recorded only on funding and
-cash-out entries and bounty equivalents; bets and payouts are chip transfers,
-not payments. Bounty entries never mint, burn, or move chips in play.
+cash-out entries and unpaid bounty equivalents; bets, payouts, and automatic
+bounty payments are chip transfers, not external money payments.
+`bounty_payment` moves existing stack chips with `cashCents: 0`; `bounty` records
+only an unpaid remainder or legacy obligation and never moves chips in play.
 Each session supports up to one billion chips in lifetime funding; additional
 funding is explicitly rejected before it could exceed the safe payout bounds.
 
@@ -520,7 +538,8 @@ Full private snapshots remain in the database, which administrators must protect
 Ledger CSV is a one-row-per-player summary matching the web ledger cards:
 player name and human/virtual-bot type, total P/L including bounty, chip P/L,
 separate unpaid bounty balance, chips in, chips out, and chips still in play.
-Amounts are in chips (bounties in chips equivalent), not currency or payments.
+Amounts are in chips (unpaid bounty balances in chips equivalent), not external
+currency payments. Automatic bounty chip payments are already included in chip P/L.
 A positive bounty balance is owed to the player; a negative balance is owed
 by the player. During a hand, chip P/L includes committed chips, while "In play"
 shows the remaining stack, just like the web summary.
@@ -739,5 +758,5 @@ Rule references used for the implementations:
 - Legacy one-card Indian poker (saved-hand compatibility only): `https://www.pagat.com/poker/variants/indian.html`
 
 The two-card Indian Hold'em variant, mandatory Indian/PLO round antes,
-selectable bounty settlement, runout-consent policy, and split-rounding order
+automatic bounty chip settlement, runout-consent policy, and split-rounding order
 above are explicit house rules for this application.

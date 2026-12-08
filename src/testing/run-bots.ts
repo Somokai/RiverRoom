@@ -109,7 +109,7 @@ export function assertAccounting(room: RoomView, ledger: LedgerRow[]) {
   const fundingKinds = new Set(['buy_in', 'rebuy', 'add_on', 'cash_out']);
   const players = new Map(room.players.map(player => [player.id, { buyIns: 0, cashOuts: 0, rebuys: 0, addOns: 0 }]));
   for (const entry of ledger) {
-    assert(['buy_in', 'rebuy', 'add_on', 'cash_out', 'blind', 'ante', 'bet', 'refund', 'payout', 'bounty'].includes(entry.kind), 'An unknown ledger entry type was returned.');
+    assert(['buy_in', 'rebuy', 'add_on', 'cash_out', 'blind', 'ante', 'bet', 'refund', 'payout', 'bounty', 'bounty_payment'].includes(entry.kind), 'An unknown ledger entry type was returned.');
     assert(Number.isSafeInteger(entry.chips) && entry.chips > 0, 'Ledger chips must be positive whole numbers.');
     assert.notEqual(entry.from, entry.to, 'A ledger transfer cannot pay itself.');
     assert.equal(entry.cashCents, fundingKinds.has(entry.kind) || entry.kind === 'bounty' ? entry.chips * room.settings.chipValueCents : 0,
@@ -121,6 +121,10 @@ export function assertAccounting(room: RoomView, ledger: LedgerRow[]) {
       assert(entry.handId, 'A bounty is missing its originating hand.');
       assert.equal(entry.from, `bounty:${entry.playerId}`, 'A bounty debit belongs to the wrong participant.');
       assert(room.players.some(player => entry.to === `bounty:${player.id}`), 'A bounty credit belongs to an unknown participant.');
+    } else if (entry.kind === 'bounty_payment') {
+      assert(entry.handId, 'An automatic bounty payment is missing its hand ID.');
+      assert.equal(entry.from, account, 'A bounty payment debits the wrong player stack.');
+      assert(room.players.some(player => entry.to === `player:${player.id}`), 'A bounty payment credits an unknown stack.');
     } else if (fundingKinds.has(entry.kind)) {
       assert.equal(entry.from, entry.kind === 'cash_out' ? account : 'bank', 'The funding debit belongs to the wrong account.');
       assert.equal(entry.to, entry.kind === 'cash_out' ? 'bank' : account, 'The funding credit belongs to the wrong account.');

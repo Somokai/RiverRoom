@@ -489,11 +489,11 @@ describe('mixed-game HTTP commands against real, isolated in-memory PostgreSQL',
     expect(histories).toHaveLength(1);
     expect(histories[0]).toMatchObject({ id: room.hand!.id, showdown: false, revealed: reveal, pot: 200 });
     expect(histories[0].bounty).toEqual(bounty
-      ? { winnerId: host.user.id, payerIds: [other.user.id], amount: 25, totalAmount: 25 } : null);
+      ? { winnerId: host.user.id, payerIds: [other.user.id], amount: 25, totalAmount: 25, payments: { [other.user.id]: 25 }, totalPaid: 25 } : null);
     const persisted = await store.hands(room.id);
     expect(persisted.entries[0]!.showdown).toBe(false);
-    expect(room.players.map(player => player.stack)).toEqual([600, 400]);
-    expect(room.players.map(player => player.bountyNet)).toEqual(bounty ? [25, -25] : [0, 0]);
+    expect(room.players.map(player => player.stack)).toEqual(bounty ? [625, 375] : [600, 400]);
+    expect(room.players.map(player => player.bountyNet)).toEqual([0, 0]);
     book(await allLedger(room.id));
   });
 

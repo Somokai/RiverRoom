@@ -19,6 +19,7 @@ export interface HandRules {
   indianAnte: number;
   omahaAnte: number;
   sevenDeuceBounty: number;
+  bountySettlement?: 'chips' | 'obligation';
   maxRunouts: RunoutCount;
 }
 export const isOmaha = (rules: HandRules): boolean => rules.game === 'omaha' || rules.game === 'omaha_bomb';
@@ -51,7 +52,7 @@ export function rulesGameLabel(rules: HandRules): string {
 export function defaultHandRules(settings: Pick<RoomSettings, 'bigBlind'> = DEFAULT_SETTINGS): HandRules {
   return {
     game: 'holdem', bombAnte: Math.min(10_000_000, settings.bigBlind * 5),
-    indianAnte: settings.bigBlind, omahaAnte: settings.bigBlind, sevenDeuceBounty: 0, maxRunouts: 1, postflopCap: 0,
+    indianAnte: settings.bigBlind, omahaAnte: settings.bigBlind, sevenDeuceBounty: 0, bountySettlement: 'chips', maxRunouts: 1, postflopCap: 0,
   };
 }
 export function handAnte(rules: HandRules, settings: Pick<RoomSettings, 'ante'>): number {
@@ -77,6 +78,8 @@ export interface BountyAward {
   payerIds: string[];
   amount: number;
   totalAmount: number;
+  payments?: Record<string, number>;
+  totalPaid?: number;
 }
 
 export interface RoomSettings {
@@ -223,7 +226,7 @@ export interface GameEvent {
 }
 
 export interface ChipTransfer {
-  kind: FundingKind | 'cash_out' | 'blind' | 'ante' | 'bet' | 'refund' | 'payout' | 'bounty';
+  kind: FundingKind | 'cash_out' | 'blind' | 'ante' | 'bet' | 'refund' | 'payout' | 'bounty' | 'bounty_payment';
   from: string;
   to: string;
   chips: number;

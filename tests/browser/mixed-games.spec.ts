@@ -830,6 +830,49 @@ test('all double-board runouts stay on the felt and history retains indexed keyb
   expect(state.errors).toEqual([]);
 });
 
+test('automatic bounty payments appear in stacks and chip results, without a second unpaid balance', async ({ page, baseURL }) => {
+  const state = await openFixture(page, baseURL!, base => {
+    const room = handView(base);
+    const hero = room.players[0]!;
+    const peer = room.players[1]!;
+    Object.assign(hero, { stack: 10250, chipNet: 250, bountyNet: 0, net: 250, cards: ['7s', '2h'] });
+    Object.assign(peer, { stack: 9750, chipNet: -250, bountyNet: 0, net: -250 });
+    Object.assign(room.hand!, {
+      street: 'complete', actorId: null, deadline: null, completedAt: Date.now(), awardedPot: 400,
+      bounty: { winnerId: hero.id, payerIds: [peer.id], amount: 50, totalAmount: 50, totalPaid: 50, payments: { [peer.id]: 50 } },
+      revealed: { [hero.id]: ['7s', '2h'] }, balanceAfter: { [hero.id]: 10250, [peer.id]: 9750 },
+      bountyAfter: { [hero.id]: 0, [peer.id]: 0 },
+      results: [{ potIndex: 0, boardIndex: 0, runoutIndex: 0, amount: 400, eligible: [hero.id], winners: [hero.id],
+        shares: { [hero.id]: 400 }, description: 'Uncontested' }],
+    });
+    room.legal.canAct = room.legal.canRaise = false;
+    return room;
+  });
+  const [hero, peer] = state.room.players;
+  state.ledger = [{
+    id: 1, at: new Date().toISOString(), transactionId: 'auto-bounty', kind: 'bounty_payment',
+    from: `player:${peer!.id}`, to: `player:${hero!.id}`, chips: 50, cashCents: 0,
+    playerId: peer!.id, handId: state.room.hand!.id, note: 'Automatic chip payment',
+  }];
+  const notice = page.getByRole('note', { name: 'Seven-deuce bounty', exact: true });
+  await expect(notice).toContainText('received 50 chips automatically');
+  await expect(page.locator('.bankroll-main > div > strong')).toContainText('10,250');
+  await expect(page.locator('.bankroll-details')).toContainText('Chip P/L +250');
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(notice).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
+  await page.getByRole('button', { name: /Session ledger/ }).click();
+  await expect(page.locator('.session-results-table')).toContainText('+250');
+  await expect(page.getByRole('complementary', { name: 'Separate bounty obligations' })).toHaveCount(0);
+  await page.getByText('Detailed transfers, exports & verification', { exact: true }).click();
+  await expect(page.locator('.data-table')).toContainText('automatic chip payment');
+  await expect(page.locator('.transfer-cell')).toContainText('Paid automatically from payer stack to winner stack');
+  await expect(page.locator('.data-table')).not.toContainText('Equivalent only');
+  expect(state.errors).toEqual([]);
+});
+
 test('bounty receivables stay outside stacks and cash-outs and decode both ledger endpoints', async ({ page, baseURL }) => {
   const state = await openFixture(page, baseURL!, base => {
     const room = handView(base);

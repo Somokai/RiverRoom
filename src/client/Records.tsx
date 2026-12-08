@@ -68,7 +68,8 @@ export function Records({ room, tab, close }: { room: RoomView; tab: 'ledger' | 
         {' '}Net gain / loss includes current stacks and chips committed to an unfinished hand, so it is not final until play finishes and everyone cashes out.</p>}
       {room.players.some(player => player.bountyNet !== 0) && <aside className="session-bounties" aria-label="Separate bounty obligations">
         <h3>Separate bounty obligations</h3>
-        <p>These amounts are owed off-table, not paid. They are not included in the chip cash-outs or net gains/losses above.</p>
+        <p>These unpaid remainders and legacy obligations are owed off-table, not paid. They are not included in the chip cash-outs or net gains/losses above.
+          {' '}Automatic bounty chip payments are already included in chip net gain / loss.</p>
         <dl>{room.players.filter(player => player.bountyNet !== 0).map(player => <div key={player.id}><dt>{player.name}{player.bot && ' (virtual practice)'}</dt>
           <dd>{bountyLabel(player.bountyNet)}: {chips(Math.abs(player.bountyNet))} chips equivalent</dd></div>)}</dl>
       </aside>}
@@ -77,16 +78,19 @@ export function Records({ room, tab, close }: { room: RoomView; tab: 'ledger' | 
       if (tab === 'ledger' && event.currentTarget instanceof HTMLDetailsElement && event.currentTarget.open) void load();
     }}>
     {tab === 'ledger' && <><summary>Detailed transfers, exports &amp; verification</summary>
-      <p className="record-bounty-note">The full chip-transfer ledger and separate off-table bounty obligations are shown below, newest first. Bounty entries do not fund a stack, increase a cash-out, or record a payment.</p>
+      <p className="record-bounty-note">The full chip-transfer ledger and separate off-table bounty obligations are shown below, newest first.
+        {' '}Automatic bounty payments move stack chips. Unpaid bounty obligation entries do not fund a stack, increase a cash-out, or record a payment.</p>
       <div className="record-tools">{recordActions}</div></>}
     {integrity && <p className="form-note">{integrity}</p>}
     {error && <div className="error-banner" role="alert">{error}</div>}
     <div className="record-scroll">
       {tab === 'ledger' && <table className="data-table"><thead><tr><th>Time</th><th>Player / entry</th><th>Transfer / obligation</th><th className="number-cell">Chips / equivalent</th><th className="number-cell">Recorded value</th></tr></thead>
         <tbody>{ledger.map(entry => <tr key={entry.id}><td className="nowrap">{new Date(entry.at).toLocaleTimeString()}<small>{new Date(entry.at).toLocaleDateString()}</small></td>
-          <td>{name(entry.playerId)}<small className="title-case">{entry.kind === 'bounty' ? '7/2 bounty · owed, not paid' : entry.kind.replaceAll('_', ' ')}</small></td>
+          <td>{name(entry.playerId)}<small className="title-case">{entry.kind === 'bounty' ? '7/2 bounty · owed, not paid'
+            : entry.kind === 'bounty_payment' ? '7/2 bounty · automatic chip payment' : entry.kind.replaceAll('_', ' ')}</small></td>
           <td className="transfer-cell">{account(entry.from)} <span>&rarr;</span> {account(entry.to)}<small>{entry.note}</small>
-            {entry.kind === 'bounty' && <small className="bounty-ledger-label">Off-table obligation only; no chips or payment moved.</small>}</td>
+            {entry.kind === 'bounty' && <small className="bounty-ledger-label">Off-table obligation only; no chips or payment moved.</small>}
+            {entry.kind === 'bounty_payment' && <small className="bounty-ledger-label">Paid automatically from payer stack to winner stack; included in chip net gain / loss.</small>}</td>
           <td className="number-cell">{chips(entry.chips)}{entry.kind === 'bounty' && <small>Equivalent only</small>}</td><td className="number-cell muted">{entry.cashCents ? money(entry.cashCents, room.settings.currency) : '\u2014'}</td></tr>)}</tbody></table>}
       {tab === 'hands' && <div className="hand-history">{hands.map(hand => <article key={hand.id}><header><div><strong>Hand #{hand.number}</strong><small>{handGameLabel(hand)}</small></div><span>{new Date(hand.completedAt).toLocaleString()}</span></header>
         <p className="history-rules">{ruleSummary(hand.rules, isLegacyIndianHand(hand))}</p>
@@ -103,14 +107,15 @@ export function Records({ room, tab, close }: { room: RoomView; tab: 'ledger' | 
         <details className="history-balances"><summary>After-hand balances: chips &amp; bounty</summary>
           {Object.entries(hand.balanceAfter).map(([id, stack]) => <div key={id}><strong>{name(id)}</strong><span>Stack {chips(stack)}</span>
             <span>{bountyLabel(hand.bountyAfter[id] ?? 0)} {chips(Math.abs(hand.bountyAfter[id] ?? 0))} eq.</span></div>)}
-          <p>Off-table bounty balances are separate from the stacks above and are not marked paid.</p></details>
+          <p>Off-table bounty balances are unpaid remainders or legacy obligations, separate from the stacks above and not marked paid.
+            {' '}Stacks already include any automatic bounty chip payments.</p></details>
       </article>)}</div>}
       {tab === 'audit' && <div className="audit-list">{audit.map(entry => <article key={entry.seq}><header><span>#{entry.seq} / <b>{entry.command.replaceAll('_', ' ')}</b></span><time>{new Date(entry.at).toLocaleString()}</time></header>
         {entry.events.map(event => <p key={event.id}>{event.message}</p>)}
         <code title={entry.hash}>SHA-256 {entry.hash.slice(0, 22)}...</code></article>)}</div>}
       {!busy && !(ledger.length + hands.length + audit.length) && <div className="empty-state"><p>{tab === 'hands' ? 'Completed hands will appear here after the first pot is awarded.' : 'No entries yet.'}</p></div>}
     </div>
-    <div className="record-footer"><span className="muted">Bookkeeping only, not payments. Bounties are separate off-table obligations. Bot balances are virtual.</span>
+    <div className="record-footer"><span className="muted">Bookkeeping only, no external payments. Automatic bounty payments move table chips; separate bounty balances remain unpaid. Bot balances are virtual.</span>
       {busy ? <LoaderCircle className="spin" size={20} /> : cursor && <button className="button button-small button-outline" onClick={() => void load(cursor)}><ArrowDown size={15} /> Older entries</button>}</div>
     </DetailContainer>
   </Modal>;

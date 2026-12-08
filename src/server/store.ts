@@ -44,6 +44,12 @@ export function verifyTransfers(before: Room | null, after: Room, entries: ChipT
       if (!entry.handId || entry.from !== `bounty:${entry.playerId}` || !after.players.some(player => player.id === entry.playerId) ||
           !recipient || entry.cashCents !== entry.chips * after.settings.chipValueCents)
         throw new Error('Invalid bounty settlement transfer.');
+    } else if (entry.kind === 'bounty_payment') {
+      const award = after.hand?.id === entry.handId ? after.hand.bounty : null;
+      if (!entry.handId || entry.from !== `player:${entry.playerId}` || !after.players.some(player => player.id === entry.playerId) ||
+          !award?.payments || entry.to !== `player:${award.winnerId}` || award.payments[entry.playerId] !== entry.chips ||
+          entry.cashCents !== 0)
+        throw new Error('Invalid automatic bounty payment.');
     } else if (entry.from.startsWith('bounty:') || entry.to.startsWith('bounty:')) {
       throw new Error('Only bounty entries may change bounty settlement balances.');
     }

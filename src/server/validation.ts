@@ -22,6 +22,7 @@ export const handRulesSchema = z.object({
   indianAnte: amount,
   omahaAnte: amount,
   sevenDeuceBounty: z.number().int().min(0).max(10_000_000),
+  bountySettlement: z.literal('chips').optional(),
   maxRunouts: z.union([z.literal(1), z.literal(2), z.literal(3)]),
 });
 export const settingsSchema = z.object({

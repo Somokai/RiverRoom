@@ -103,6 +103,8 @@ export function ruleSummary(rules: HandRules, legacyIndian = false): string {
     details.push(`${chips(handAnte(rules, { ante: 0 }))} round ante`);
   if (isBombPot(rules)) details.push('no blinds or preflop betting');
   if (supportsSevenDeuce(rules)) details.push(rules.sevenDeuceBounty ? `${chips(rules.sevenDeuceBounty)} per opponent for 7/2` : '7/2 bounty off');
+  if (supportsSevenDeuce(rules) && rules.sevenDeuceBounty > 0)
+    details.push(rules.bountySettlement === 'obligation' ? 'legacy unpaid obligations' : 'automatic chip payment');
   if (rules.postflopCap) details.push(`${chips(rules.postflopCap)} post-flop cap per player`);
   return [...details, runs].join(' · ');
 }
@@ -165,6 +167,20 @@ export function CommunityBoards({ hand, small = false, complete = false, motion 
 
 export function BountyNotice({ bounty, room }: { bounty: BountyAward; room: Pick<RoomView, 'players' | 'settings'> }) {
   const name = (id: string) => room.players.find(player => player.id === id)?.name ?? id;
+  const payments = bounty.payments;
+  if (payments && typeof bounty.totalPaid === 'number') {
+    const remainder = bounty.totalAmount - bounty.totalPaid;
+    return <div className="bounty-award" role="note" aria-label="Seven-deuce bounty">
+      <strong>7/2 offsuit bonus: {name(bounty.winnerId)} received {chips(bounty.totalPaid)} chips automatically.</strong>
+      <p>{chips(bounty.amount)} each from {bounty.payerIds.map(name).join(', ')}. The winning 7/2 is intentionally revealed, even on an uncontested win.</p>
+      {bounty.payerIds.map(id => <p key={id}>{name(id)}: {chips(payments[id] ?? 0)} chips paid automatically.
+        {(payments[id] ?? 0) < bounty.amount && <> {chips(bounty.amount - (payments[id] ?? 0))} chips equivalent still owed separately.</>}</p>)}
+      <small>{remainder > 0
+        ? `${chips(remainder)} chips equivalent remain owed off-table. Unpaid balances are not collected later automatically.`
+        : 'Fully settled in table chips. No unpaid bounty remains.'}
+        {' '}Automatic payments move post-pot stack chips, not the pot or recorded buy-ins/cash-outs.</small>
+    </div>;
+  }
   return <div className="bounty-award" role="note" aria-label="Seven-deuce bounty">
     <strong>7/2 offsuit bonus: {name(bounty.winnerId)} is owed {chips(bounty.totalAmount)} chips equivalent
       {' '}({money(bounty.totalAmount * room.settings.chipValueCents, room.settings.currency)}).</strong>
